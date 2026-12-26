@@ -1,0 +1,1550 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Jar Sandbox</title>
+<meta name="claude:search" content="A WebXR VR sandbox game where you are a glass jar of sloshing yellow liquid. Move Gorilla Tag style by planting your hands on the ground and pushing off, knock balls around, punch and throw a tumbling dummy jar you can rip in half, and climb platforms. A boom box plays a looping Super Mario 64 song with a mute button and volume slider. Also playable on a normal screen with keyboard and mouse.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Fredoka:wght@500;600&display=swap">
+<style>
+  /* Layout: full-bleed WebGL canvas with a centered start card, then a small audio panel bottom-left.
+     Single committed look (night teal, honey yellow), so no light variant. */
+  :root {
+    --night: #0f1f28;
+    --night-2: #17313d;
+    --honey: #ffc928;
+    --honey-deep: #e29a00;
+    --glass: #d6f3f0;
+    --ink: #eaf6f4;
+    --muted: #9bbcbc;
+    --alert: #ff6a55;
+    --font-display: 'Fredoka', 'Trebuchet MS', system-ui, sans-serif;
+    --font-body: 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    color-scheme: dark;
+  }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--night);
+    color: var(--ink);
+    font-family: var(--font-body);
+    font-size: 15px;
+    line-height: 1.5;
+    overflow: hidden;
+  }
+  #gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  #ui {
+    position: fixed; inset: 0; pointer-events: none;
+    padding-block: 16px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    display: flex; flex-direction: column; justify-content: center; align-items: center;
+  }
+  #ui > * { pointer-events: auto; }
+  .card {
+    width: min(100%, 460px);
+    box-sizing: border-box;
+    max-height: 100%;
+    overflow-y: auto;
+    padding: 24px 24px 20px;
+    background: color-mix(in srgb, var(--night) 88%, transparent);
+    border: 1px solid color-mix(in srgb, var(--glass) 22%, transparent);
+    border-radius: 18px;
+    backdrop-filter: blur(10px);
+  }
+  .kicker { margin: 0 0 4px; font-size: 12px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--honey); }
+  h1 { margin: 0 0 10px; font-family: var(--font-display); font-weight: 600; font-size: 44px; line-height: 1.05; text-wrap: balance; }
+  .lede { margin: 0 0 18px; color: var(--ink); max-width: 62ch; }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; }
+  button {
+    font: inherit; font-weight: 700; color: var(--ink);
+    background: var(--night-2); border: 1px solid color-mix(in srgb, var(--glass) 28%, transparent);
+    border-radius: 10px; padding: 11px 18px; cursor: pointer; min-height: 44px;
+  }
+  button:hover:not(:disabled) { border-color: var(--honey); }
+  button:focus-visible, input:focus-visible { outline: 3px solid var(--honey); outline-offset: 2px; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary { background: var(--honey); color: #2a1c00; border-color: var(--honey); }
+  button.primary:hover:not(:disabled) { background: #ffd95a; }
+  .status { margin: 14px 0 0; font-size: 13px; color: var(--muted); min-height: 1.4em; }
+  .help { margin: 14px 0 0; padding: 14px 0 0 18px; border-top: 1px solid color-mix(in srgb, var(--glass) 18%, transparent); color: var(--muted); font-size: 13px; display: grid; gap: 6px; }
+  .help b { color: var(--ink); font-weight: 700; }
+
+  #hud {
+    position: fixed; left: 0; bottom: 0;
+    margin-left: max(16px, env(safe-area-inset-left, 0px));
+    margin-bottom: max(16px, env(safe-area-inset-bottom, 0px));
+    pointer-events: auto;
+    display: flex; flex-direction: column; gap: 8px;
+    padding: 12px 14px;
+    width: min(calc(100vw - 32px), 300px); box-sizing: border-box;
+    background: color-mix(in srgb, var(--night) 86%, transparent);
+    border: 1px solid color-mix(in srgb, var(--glass) 22%, transparent);
+    border-radius: 14px; backdrop-filter: blur(8px);
+  }
+  #hud .row { display: flex; align-items: center; gap: 10px; }
+  #hud .title { font-family: var(--font-display); font-weight: 500; font-size: 15px; flex: 1; min-width: 0; }
+  #hud .loop { font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--honey); }
+  #voice { min-height: 36px; padding: 6px 12px; flex: 1; }
+  #voice[aria-pressed="false"] { opacity: .65; }
+  #respawn { min-height: 36px; padding: 6px 12px; flex: 1; background: var(--honey-deep); border-color: var(--honey-deep); color: #2a1500; }
+  #respawn:hover:not(:disabled) { background: var(--honey); border-color: var(--honey); }
+  #mute { min-height: 36px; padding: 6px 12px; min-width: 76px; }
+  #mute[aria-pressed="true"] { background: var(--alert); border-color: var(--alert); color: #2a0600; }
+  #vol { flex: 1; min-width: 0; accent-color: var(--honey); height: 28px; }
+  #volText { font-variant-numeric: tabular-nums; width: 3.2ch; text-align: right; color: var(--muted); font-size: 13px; }
+  #caption {
+    position: fixed; left: 50%; transform: translateX(-50%); bottom: 0;
+    margin-bottom: max(24px, env(safe-area-inset-bottom, 0px));
+    width: max-content; max-width: min(92vw, 640px); box-sizing: border-box; padding: 10px 16px;
+    background: color-mix(in srgb, var(--night) 90%, transparent); border: 1px solid color-mix(in srgb, var(--honey) 55%, transparent);
+    border-radius: 12px; font-family: var(--font-display); font-weight: 500; font-size: 21px; line-height: 1.3; text-align: center; pointer-events: none;
+  }
+  #caption .who { display: block; font-family: var(--font-body); font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--honey); }
+  #map {
+    position: fixed; top: 0; right: 0; pointer-events: none;
+    margin-top: max(16px, env(safe-area-inset-top, 0px)); margin-right: max(16px, env(safe-area-inset-right, 0px));
+    width: min(46vw, 280px); height: auto; aspect-ratio: 1; border-radius: 12px;
+    box-shadow: 0 2px 14px #0008;
+  }
+  #hint {
+    position: fixed; right: 0; bottom: 0; margin: 0;
+    margin-right: max(16px, env(safe-area-inset-right, 0px));
+    margin-bottom: max(16px, env(safe-area-inset-bottom, 0px));
+    max-width: 320px; text-align: right; font-size: 12px; color: var(--muted); pointer-events: none;
+    text-shadow: 0 1px 3px #000a;
+  }
+  @media (max-width: 520px) { h1 { font-size: 36px; } #hint { display: none; } }
+  @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto; } }
+</style>
+
+<canvas id="gl" aria-label="Jar Sandbox 3D view"></canvas>
+<div id="ui">
+  <section id="start" class="card">
+    <p class="kicker">VR sandbox</p>
+    <h1>Jar Sandbox</h1>
+    <p class="lede">You are a glass jar full of yellow liquid. Plant your hands on the ground and shove to move, Gorilla Tag style. A boom box plays Bob-omb Battlefield on a loop.</p>
+    <div class="actions">
+      <button id="btnVR" class="primary" disabled>Enter VR</button>
+      <button id="btnDesk">Play on screen</button>
+    </div>
+    <p id="status" class="status" role="status">Loading song…</p>
+    <ul class="help">
+      <li><b>VR:</b> touch the ground, a wall or a platform with either hand and push to move. Let go to launch. Thumbstick up or down makes the jar bigger or smaller if you can't reach the ground. Press A or B to respawn. A mirror stands behind you.</li>
+      <li><b>Dummies:</b> four jars (Gus, Brenda, Dale and Mabel) wander around and swear at you out loud, each with their own voice and captions. The Voice button or T switches between speech, beeping voices (if your headset has no speech) and off. Punch him, or squeeze the grip to grab him and throw. He ragdolls, then stands back up. Grab the top half with one hand and the bottom half with the other and pull apart to rip him in half. He dies: his liquid pours out and he stays dead until you poke the orange RESPAWN button.</li>
+      <li><b>Arena:</b> tall walls surround the whole play area. On a screen a map sits in the top right corner.</li>
+      <li><b>Boom box:</b> poke the round button to mute. Hold a hand in front of the slider to set the volume.</li>
+      <li><b>Screen:</b> WASD to move, Space to jump, drag to look, V switches camera, M mutes, + and − change volume, R respawns, F punches the dummy, G rips him in half.</li>
+    </ul>
+  </section>
+
+  <aside id="hud" hidden aria-label="Boom box controls">
+    <div class="row">
+      <span class="title">Bob-omb Battlefield</span>
+      <span class="loop">Loop on</span>
+    </div>
+    <div class="row">
+      <button id="mute" type="button" aria-pressed="false">Mute</button>
+      <input id="vol" type="range" min="0" max="100" value="70" aria-label="Volume">
+      <span id="volText">70</span>
+    </div>
+    <div class="row">
+      <button id="respawn" type="button">Respawn</button>
+      <button id="voice" type="button" aria-pressed="true">Voice</button>
+    </div>
+  </aside>
+  <div id="caption" role="status" aria-live="polite" hidden></div>
+  <canvas id="map" width="256" height="256" hidden aria-label="Map of the sandbox"></canvas>
+  <p id="hint" hidden>WASD move · Space jump · drag to look · F punch · G rip · T voice · V camera · M mute · +/− volume · R respawn</p>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function () {
+  'use strict';
+  const V3 = THREE.Vector3;
+  const $ = (id) => document.getElementById(id);
+  const G = 9.8, HAND_R = 0.07, MAXV = 10;
+  const HEAD_TO_BASE = 0.75;           // jar bottom sits this far below the eyes (screen mode)
+  let clearance = 0.75, reach = 0.95, bias = 0;   // VR: adapts to how far your hands hang below your head
+  const JAR_R = 0.3, JAR_H = 0.63, JAR_LEVEL = 0.62;
+  const BOOM = new V3(0, 1.05, -4);
+  const RESPAWN_BTN = new V3(-1.5, 0.58, -1.3);
+
+  const state = { mode: 'idle' };      // idle | desktop | xr
+  function setStatus(t) { $('status').textContent = t; }
+
+  /* ------------------------------------------------------------------ audio */
+  const audio = { ctx: null, gain: null, analyser: null, panner: null, raw: null,
+                  buf: null, src: null, vol: 0.7, muted: false, playing: false, busy: false, freq: null, bass: 0 };
+
+  fetch('bobomb.mp3')
+    .then((r) => { if (!r.ok) throw new Error('http ' + r.status); return r.arrayBuffer(); })
+    .then((ab) => { audio.raw = ab; setStatus('Song ready.'); tryPlay(); })
+    .catch(() => setStatus('Could not load the song file.'));
+
+  function unlockAudio() {
+    if (!audio.ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) { setStatus('This browser has no Web Audio support.'); return; }
+      const ctx = audio.ctx = new AC();
+      audio.gain = ctx.createGain();
+      audio.analyser = ctx.createAnalyser(); audio.analyser.fftSize = 256;
+      audio.freq = new Uint8Array(audio.analyser.frequencyBinCount);
+      const p = audio.panner = ctx.createPanner();
+      p.panningModel = 'HRTF'; p.distanceModel = 'inverse';
+      p.refDistance = 3; p.rolloffFactor = 0.5; p.maxDistance = 200;
+      if (p.positionX) { p.positionX.value = BOOM.x; p.positionY.value = BOOM.y; p.positionZ.value = BOOM.z; }
+      else p.setPosition(BOOM.x, BOOM.y, BOOM.z);
+      audio.gain.connect(audio.analyser); audio.analyser.connect(p); p.connect(ctx.destination);
+      applyGain(true);
+    }
+    if (audio.ctx.state === 'suspended') audio.ctx.resume();
+    tryPlay();
+  }
+  function applyGain(instant) {
+    if (!audio.ctx) return;
+    const target = audio.muted ? 0 : audio.vol * audio.vol;
+    if (instant) audio.gain.gain.value = target;
+    else audio.gain.gain.setTargetAtTime(target, audio.ctx.currentTime, 0.03);
+  }
+  async function tryPlay() {
+    if (audio.playing || audio.busy || !audio.ctx || !audio.raw) return;
+    audio.busy = true;
+    try {
+      const buf = await new Promise((res, rej) => audio.ctx.decodeAudioData(audio.raw.slice(0), res, rej));
+      const src = audio.ctx.createBufferSource();
+      src.buffer = buf; src.loop = true;            // seamless loop
+      src.connect(audio.gain); src.start(0);
+      audio.src = src; audio.playing = true;
+      setStatus('Now playing on loop.');
+    } catch (e) { setStatus('Could not decode the song.'); }
+    audio.busy = false;
+  }
+  function setVolume(v) {
+    audio.vol = Math.max(0, Math.min(1, v));
+    if (audio.vol > 0 && audio.muted && !audio.mutedByUser) audio.muted = false;
+    applyGain(); syncAudioUI();
+  }
+  function toggleMute() { audio.muted = !audio.muted; audio.mutedByUser = audio.muted; applyGain(); syncAudioUI(); }
+  function syncAudioUI() {
+    $('vol').value = Math.round(audio.vol * 100);
+    $('volText').textContent = Math.round(audio.vol * 100);
+    const m = $('mute'); m.setAttribute('aria-pressed', audio.muted ? 'true' : 'false'); m.textContent = audio.muted ? 'Unmute' : 'Mute';
+    boomUI.dirty = true;
+  }
+  $('mute').addEventListener('click', (e) => { toggleMute(); e.currentTarget.blur(); });
+  $('vol').addEventListener('input', (e) => setVolume(e.target.value / 100));
+  ['pointerdown', 'keydown'].forEach((ev) => addEventListener(ev, () => {
+    if (audio.ctx && audio.ctx.state === 'suspended') audio.ctx.resume();
+  }));
+
+  /* ------------------------------------------------- surface sound effects (synthesized) */
+  const sfxState = { noise: null, last: {} };
+  function noiseBuf() {
+    const c = audio.ctx;
+    if (!sfxState.noise) {
+      const b = c.createBuffer(1, Math.floor(c.sampleRate * 0.6), c.sampleRate), d = b.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      sfxState.noise = b;
+    }
+    return sfxState.noise;
+  }
+  // mat: grass | wood | stone | dummy. strength 0..1. pos: world position or null.
+  function sfx(mat, strength, pos) {
+    const c = audio.ctx;
+    if (!c || c.state !== 'running') return;
+    const s = Math.max(0, Math.min(1, strength));
+    if (s < 0.05) return;
+    const now = c.currentTime;
+    if (now - (sfxState.last[mat] || 0) < 0.045) return;
+    sfxState.last[mat] = now;
+    const out = c.createGain(); out.gain.value = 0.3 + 0.7 * s;
+    if (pos) {
+      const p = c.createPanner(); p.panningModel = 'equalpower'; p.distanceModel = 'inverse'; p.refDistance = 2; p.rolloffFactor = 0.8;
+      if (p.positionX) { p.positionX.value = pos.x; p.positionY.value = pos.y; p.positionZ.value = pos.z; } else p.setPosition(pos.x, pos.y, pos.z);
+      out.connect(p); p.connect(c.destination);
+    } else out.connect(c.destination);
+    const env = (g, peak, dur) => {
+      g.gain.setValueAtTime(0.0001, now); g.gain.exponentialRampToValueAtTime(peak, now + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    };
+    const tone = (type, f0, f1, dur, peak) => {
+      const o = c.createOscillator(), g = c.createGain();
+      o.type = type; o.frequency.setValueAtTime(f0, now); o.frequency.exponentialRampToValueAtTime(f1, now + dur);
+      env(g, peak, dur); o.connect(g); g.connect(out); o.start(now); o.stop(now + dur + 0.02);
+    };
+    const burst = (ftype, freq, q, dur, peak) => {
+      const n = c.createBufferSource(); n.buffer = noiseBuf();
+      const f = c.createBiquadFilter(); f.type = ftype; f.frequency.value = freq; f.Q.value = q;
+      const g = c.createGain(); env(g, peak, dur);
+      n.connect(f); f.connect(g); g.connect(out); n.start(now, Math.random() * 0.3, dur + 0.02);
+    };
+    if (mat === 'grass') { burst('lowpass', 700 + s * 900, 0.7, 0.17, 0.9); tone('sine', 110, 55, 0.12, 0.25 + 0.5 * s); }
+    else if (mat === 'wood') { tone('triangle', 300 + Math.random() * 70, 150, 0.12, 0.8); tone('sine', 640, 410, 0.05, 0.35); burst('bandpass', 2200, 1.2, 0.03, 0.5); }
+    else if (mat === 'stone') { burst('highpass', 2800, 0.7, 0.08, 0.8); tone('sine', 900 + Math.random() * 120, 520, 0.08, 0.5); }
+    else if (mat === 'rip') { burst('bandpass', 1500, 0.7, 0.4, 0.9); burst('highpass', 3200, 0.6, 0.25, 0.5); tone('sine', 120, 40, 0.35, 0.7); tone('sine', 2600, 1800, 0.3, 0.3); }
+    else { tone('sine', 1500 + Math.random() * 300, 1150, 0.2, 0.35); tone('sine', 2400, 2050, 0.12, 0.2); tone('sine', 170, 85, 0.12, 0.6); burst('highpass', 4000, 0.7, 0.05, 0.5); }
+  }
+
+  /* ----------------------------------------------------------------- scene */
+  const renderer = new THREE.WebGLRenderer({ canvas: $('gl'), antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(innerWidth, innerHeight, false);
+  renderer.xr.enabled = true;
+  renderer.xr.setReferenceSpaceType('local-floor');
+
+  const scene = new THREE.Scene();
+  const HORIZON = new THREE.Color(0xf6d5a5), ZENITH = new THREE.Color(0x24607f);
+  scene.fog = new THREE.Fog(HORIZON, 28, 130);
+  const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.05, 400);
+  const rig = new THREE.Group(); rig.add(camera); scene.add(rig);
+
+  // sky
+  {
+    const g = new THREE.SphereGeometry(200, 24, 16), p = g.attributes.position, cols = [];
+    const c = new THREE.Color();
+    for (let i = 0; i < p.count; i++) {
+      const t = Math.pow(Math.max(0, p.getY(i) / 200), 0.55);
+      c.copy(HORIZON).lerp(ZENITH, t); cols.push(c.r, c.g, c.b);
+    }
+    g.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+    scene.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false })));
+  }
+  scene.add(new THREE.HemisphereLight(0xcfe9ff, 0x4a6a4a, 0.85));
+  const sun = new THREE.DirectionalLight(0xffe2b0, 0.9); sun.position.set(-6, 12, 5); scene.add(sun);
+
+  // ground
+  {
+    const cv = document.createElement('canvas'); cv.width = cv.height = 128;
+    const x = cv.getContext('2d');
+    x.fillStyle = '#4d8b68'; x.fillRect(0, 0, 128, 128);
+    x.fillStyle = '#58996f'; x.fillRect(0, 0, 64, 64); x.fillRect(64, 64, 64, 64);
+    x.strokeStyle = 'rgba(255,255,255,.18)'; x.lineWidth = 2; x.strokeRect(1, 1, 126, 126);
+    const tex = new THREE.CanvasTexture(cv);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(100, 100);
+    tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshLambertMaterial({ map: tex }));
+    m.rotation.x = -Math.PI / 2; scene.add(m);
+  }
+
+  /* ------------------------------------------------------------ collision */
+  const boxes = [], spheres = [];
+  const lam = (c) => new THREE.MeshLambertMaterial({ color: c });
+  function addBox(cx, by, cz, w, h, d, color, mat) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), lam(color));
+    m.position.set(cx, by + h / 2, cz); scene.add(m);
+    boxes.push({ min: new V3(cx - w / 2, by, cz - d / 2), max: new V3(cx + w / 2, by + h, cz + d / 2), mat: mat || 'wood' });
+    return m;
+  }
+  function addDome(cx, cy, cz, R, color) {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(R, 32, 20), lam(color));
+    m.position.set(cx, cy, cz); scene.add(m);
+    spheres.push({ c: new V3(cx, cy, cz), R, mat: 'grass' });
+  }
+
+  // pedestal for the boom box
+  addBox(BOOM.x, 0, BOOM.z, 1.9, 0.7, 1.0, 0x8a6a4a, 'wood');
+  // stairs + tower (wood)
+  addBox(6, 0, -3, 2, 0.5, 2, 0xe2bd86, 'wood');
+  addBox(6, 0, -5.4, 2, 1.0, 2, 0xdcb27a, 'wood');
+  addBox(6, 0, -7.8, 2, 1.5, 2, 0xd6a76e, 'wood');
+  addBox(6.2, 0, -10.8, 3.2, 2.2, 3.2, 0xcf9c63, 'wood');
+  // wall (stone)
+  addBox(-7, 0, -6, 0.4, 3.5, 8, 0x5f8396, 'stone');
+  addBox(-7, 0, 2, 0.4, 1.4, 4, 0x5f8396, 'stone');
+  // floating platforms (wood)
+  addBox(0, 3.2, -12, 4, 0.3, 4, 0xe9c46a, 'wood');
+  addBox(-5, 2.0, -13, 2.4, 0.3, 2.4, 0xe9c46a, 'wood');
+  addBox(4.5, 4.4, -16, 2.4, 0.3, 2.4, 0xe9c46a, 'wood');
+  // pillar ring (stone)
+  for (let i = 0; i < 8; i++) {
+    const a = i / 8 * Math.PI * 2 + 0.2;
+    addBox(Math.cos(a) * 12, 0, Math.sin(a) * 12 - 4, 0.6, 3 + (i % 3), 0.6, 0xb9c6c9, 'stone');
+  }
+  // domes (grass)
+  addDome(-15, -2.4, -9, 4.4, 0x5aa070);
+  addDome(13, -1.7, 7, 3.2, 0x66ad7a);
+  // trees (trunk collides, crown is decoration)
+  const TREES = [[-10, 6], [-16, 0], [10, -14], [17, -6], [-3, 10], [3, 14], [-12, -18], [19, 3],
+                 [30, 10], [35, -8], [28, 30], [-30, 15], [-25, 35], [10, 40], [-8, 45], [40, 25], [-40, -10], [-35, -40],
+                 [25, -40], [45, -30], [0, -35], [-20, -30], [22, 22], [-45, 45], [50, 5], [-50, -20], [15, 52], [-18, 55]];
+  TREES.forEach(([x, z]) => {
+    addBox(x, 0, z, 0.4, 3, 0.4, 0x7a5638, 'wood');
+    const c = new THREE.Mesh(new THREE.IcosahedronGeometry(1.5, 0), lam(0x3f8a5b));
+    c.position.set(x, 3.6, z); scene.add(c);
+  });
+  // respawn pedestal + button
+  addBox(RESPAWN_BTN.x, 0, RESPAWN_BTN.z, 0.5, 0.55, 0.5, 0x5c6f7a, 'stone');
+  const respawnMat = new THREE.MeshLambertMaterial({ color: 0xff7a2e, emissive: 0x7a2a00 });
+  const respawnBtn = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.11, 0.05, 24), respawnMat);
+  respawnBtn.position.set(RESPAWN_BTN.x, 0.575, RESPAWN_BTN.z); scene.add(respawnBtn);
+
+  // bigger arena: more to explore, then tall walls all the way round so nobody escapes
+  addBox(0, 0, -48, 14, 1.5, 14, 0xd6a76e, 'wood'); addBox(0, 1.5, -48, 9, 1.5, 9, 0xcf9c63, 'wood'); addBox(0, 3, -48, 4.5, 1.5, 4.5, 0xe2bd86, 'wood');
+  for (let i = 0; i < 8; i++) addBox(22 + i * 4.5, 0, -22, 2.2, 0.3 + i * 0.7, 2.2, 0xe9c46a, 'wood');         // stepping stones, rising
+  addBox(46, 0, 20, 6, 4, 6, 0xb9c6c9, 'stone'); addBox(-40, 0, 40, 5, 2.5, 5, 0xb9c6c9, 'stone');
+  addBox(-30, 0, -45, 10, 0.6, 10, 0xdcb27a, 'wood'); addBox(-30, 0.6, -45, 6, 0.6, 6, 0xd6a76e, 'wood');
+  addDome(-35, -3.2, -25, 5.5, 0x5aa070); addDome(-42, -2.4, 18, 4.6, 0x66ad7a); addDome(32, -2.6, 38, 5, 0x5aa070); addDome(40, -2, -45, 4, 0x66ad7a);
+  const ARENA = 60, WALL_H = 14, WALL_T = 2;
+  addBox(0, 0, -ARENA - WALL_T / 2, ARENA * 2 + WALL_T * 2, WALL_H, WALL_T, 0x4d6a7a, 'stone');
+  addBox(0, 0, ARENA + WALL_T / 2, ARENA * 2 + WALL_T * 2, WALL_H, WALL_T, 0x4d6a7a, 'stone');
+  addBox(-ARENA - WALL_T / 2, 0, 0, WALL_T, WALL_H, ARENA * 2, 0x4d6a7a, 'stone');
+  addBox(ARENA + WALL_T / 2, 0, 0, WALL_T, WALL_H, ARENA * 2, 0x4d6a7a, 'stone');
+
+  let gMat = 'grass';
+  const gN = new V3();
+  // pushes sphere (p, r) out of the world; returns true on contact, leaves the surface normal in gN and its material in gMat
+  function resolve(p, r, noGround) {
+    gN.set(0, 0, 0); let hit = false; gMat = 'grass';
+    if (!noGround && p.y < r) { p.y = r; gN.y += 1; hit = true; }
+    for (let i = 0; i < boxes.length; i++) {
+      const b = boxes[i];
+      const cx = Math.max(b.min.x, Math.min(p.x, b.max.x));
+      const cy = Math.max(b.min.y, Math.min(p.y, b.max.y));
+      const cz = Math.max(b.min.z, Math.min(p.z, b.max.z));
+      const dx = p.x - cx, dy = p.y - cy, dz = p.z - cz, d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 >= r * r) continue;
+      hit = true; gMat = b.mat;
+      if (d2 > 1e-10) {
+        const d = Math.sqrt(d2), k = (r - d) / d;
+        p.x += dx * k; p.y += dy * k; p.z += dz * k;
+        gN.x += dx / d; gN.y += dy / d; gN.z += dz / d;
+      } else {
+        const f = [p.x - b.min.x, b.max.x - p.x, p.y - b.min.y, b.max.y - p.y, p.z - b.min.z, b.max.z - p.z];
+        let k = 0; for (let j = 1; j < 6; j++) if (f[j] < f[k]) k = j;
+        if (k === 0) { p.x = b.min.x - r; gN.x -= 1; } else if (k === 1) { p.x = b.max.x + r; gN.x += 1; }
+        else if (k === 2) { p.y = b.min.y - r; gN.y -= 1; } else if (k === 3) { p.y = b.max.y + r; gN.y += 1; }
+        else if (k === 4) { p.z = b.min.z - r; gN.z -= 1; } else { p.z = b.max.z + r; gN.z += 1; }
+      }
+    }
+    for (let i = 0; i < spheres.length; i++) {
+      const s = spheres[i];
+      const dx = p.x - s.c.x, dy = p.y - s.c.y, dz = p.z - s.c.z;
+      const d = Math.sqrt(dx * dx + dy * dy + dz * dz), lim = s.R + r;
+      if (d >= lim || d < 1e-6) continue;
+      hit = true; gMat = s.mat;
+      p.set(s.c.x + dx / d * lim, s.c.y + dy / d * lim, s.c.z + dz / d * lim);
+      gN.x += dx / d; gN.y += dy / d; gN.z += dz / d;
+    }
+    if (hit && gN.lengthSq() > 0) gN.normalize();
+    return hit;
+  }
+
+  /* -------------------------------------------------------------------- jar */
+  function makeJar(R, H, f, bubbles) {
+    const g = new THREE.Group();
+    const glassMat = new THREE.MeshLambertMaterial({ color: 0xcfeff0, transparent: true, opacity: 0.2, side: THREE.DoubleSide, depthWrite: false });
+    const liqMat = new THREE.MeshLambertMaterial({ color: 0xffc928, emissive: 0x6a4300, transparent: true, opacity: 0.92 });
+    const surfMat = new THREE.MeshBasicMaterial({ color: 0xffe27a, side: THREE.DoubleSide });
+    const rimMat = new THREE.MeshLambertMaterial({ color: 0xeafcff });
+    const rB = R * 0.94, rLiqTop = R * (0.94 + 0.06 * f) * 0.97, lh = H * f;
+    const glass = new THREE.Mesh(new THREE.CylinderGeometry(R, rB, H, 28, 1, true), glassMat);
+    glass.position.y = H / 2; glass.renderOrder = 2; g.add(glass);
+    const base = new THREE.Mesh(new THREE.CircleGeometry(rB, 28), glassMat);
+    base.rotation.x = -Math.PI / 2; base.position.y = 0.003; base.renderOrder = 2; g.add(base);
+    const liquid = new THREE.Mesh(new THREE.CylinderGeometry(rLiqTop, rB * 0.97, lh, 28), liqMat);
+    liquid.position.y = lh / 2 + 0.004; liquid.renderOrder = 1; g.add(liquid);
+    const pivot = new THREE.Group(); pivot.position.y = lh + 0.004; g.add(pivot);
+    const surf = new THREE.Mesh(new THREE.CircleGeometry(rLiqTop, 28), surfMat);
+    surf.rotation.x = -Math.PI / 2; pivot.add(surf);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(R, R * 0.05, 8, 32), rimMat);
+    rim.rotation.x = Math.PI / 2; rim.position.y = H; g.add(rim);
+    const jar = { group: g, pivot, liqMat, lh, R: rLiqTop, bubbles: [] };
+    if (bubbles) {
+      const bm = new THREE.MeshBasicMaterial({ color: 0xfff2b0, transparent: true, opacity: 0.8 });
+      for (let i = 0; i < 16; i++) {
+        const b = new THREE.Mesh(new THREE.SphereGeometry(0.008 + Math.random() * 0.014, 8, 6), bm);
+        b.userData = { a: Math.random() * 6.28, r: Math.random() * rLiqTop * 0.8, y: Math.random() * lh, s: 0.05 + Math.random() * 0.08, w: 1 + Math.random() * 2 };
+        g.add(b); jar.bubbles.push(b);
+      }
+    }
+    return jar;
+  }
+
+  const jar = makeJar(JAR_R, JAR_H, JAR_LEVEL, true);
+  scene.add(jar.group);
+  // Eyes on the front of the jar, on layer 5: your own camera never draws it, the mirror camera does.
+  const eyes = makeEyes(0.44, 5); jar.group.add(eyes);
+
+  /* ------------------------------------------------------------- boom box */
+  const boom = new THREE.Group(); boom.position.copy(BOOM); scene.add(boom);
+  function labelMesh(text, w, h, color, font) {
+    const cv = document.createElement('canvas'); cv.width = 512; cv.height = Math.round(512 * h / w);
+    const x = cv.getContext('2d'); x.clearRect(0, 0, cv.width, cv.height);
+    x.fillStyle = color; x.font = font || '700 64px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillText(text, cv.width / 2, cv.height / 2 + 2);
+    const t = new THREE.CanvasTexture(cv); t.anisotropy = 4;
+    return new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: t, transparent: true }));
+  }
+  const bb = (w, h, d, c, x, y, z, parent) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), lam(c)); m.position.set(x, y, z); (parent || boom).add(m); return m;
+  };
+  const CHROME = 0xcfd6dc;
+  bb(1.4, 0.7, 0.4, 0x2d3239, 0, 0, 0);
+  bb(1.44, 0.05, 0.44, CHROME, 0, 0.36, 0);
+  bb(1.44, 0.05, 0.44, CHROME, 0, -0.36, 0);
+  { const h = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.025, 8, 24, Math.PI), new THREE.MeshLambertMaterial({ color: CHROME }));
+    h.position.set(0, 0.38, 0); boom.add(h); }
+  { const a = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.012, 0.9, 6), lam(CHROME));
+    a.position.set(0.55, 0.8, -0.1); a.rotation.z = -0.35; boom.add(a); }
+  const cones = [];
+  [-0.46, 0.46].forEach((sx) => {
+    const sp = new THREE.Group(); sp.position.set(sx, 0, 0.2); boom.add(sp);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.022, 8, 32), lam(CHROME)); sp.add(ring);
+    const wall = new THREE.Mesh(new THREE.CircleGeometry(0.27, 32), lam(0x15181c)); wall.position.z = -0.005; sp.add(wall);
+    const cone = new THREE.Group(); sp.add(cone);
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.22, 0.07, 28, 1, true), new THREE.MeshLambertMaterial({ color: 0x3a3f47, side: THREE.DoubleSide }));
+    body.rotation.x = Math.PI / 2; cone.add(body);
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.075, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), lam(0xffc928));
+    cap.rotation.x = Math.PI / 2; cone.add(cap);
+    cones.push(cone);
+  });
+  bb(0.36, 0.15, 0.02, 0x0e1114, 0, 0.2, 0.205);
+  const reels = [];
+  [-0.09, 0.09].forEach((rx) => {
+    const r = new THREE.Group(); r.position.set(rx, 0.2, 0.22); boom.add(r);
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.01, 16), lam(0xd9d9d0)); disc.rotation.x = Math.PI / 2; r.add(disc);
+    for (let k = 0; k < 3; k++) { const s = bb(0.07, 0.01, 0.012, 0x23272d, 0, 0, 0.007, r); s.rotation.z = k * Math.PI / 3; }
+    reels.push(r);
+  });
+  const leds = [];
+  for (let i = 0; i < 10; i++) {
+    const on = i < 6 ? 0x4cf08a : i < 9 ? 0xffc928 : 0xff5b45;
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.05, 0.012), new THREE.MeshBasicMaterial({ color: 0x20262b }));
+    m.position.set(-0.162 + i * 0.036, 0.04, 0.205); boom.add(m); leds.push({ m, on });
+  }
+  const SL = { y: -0.1, z: 0.205, half: 0.17 };
+  bb(0.36, 0.014, 0.012, 0x0e1114, 0, SL.y, SL.z);
+  const knob = bb(0.03, 0.07, 0.04, CHROME, -SL.half, SL.y, SL.z + 0.015);
+  const MUTE_POS = new V3(0, -0.26, 0.23);
+  const muteMat = new THREE.MeshLambertMaterial({ color: 0x3fbf7a, emissive: 0x0a3a1d });
+  const muteBtn = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.055, 0.04, 20), muteMat);
+  muteBtn.rotation.x = Math.PI / 2; muteBtn.position.copy(MUTE_POS); boom.add(muteBtn);
+  const L1 = labelMesh('LOOP', 0.14, 0.05, '#ffc928', '700 78px sans-serif'); L1.position.set(0.0, 0.31, 0.206); boom.add(L1);
+  const L2 = labelMesh('VOL', 0.1, 0.04, '#cfd6dc', '700 78px sans-serif'); L2.position.set(-0.2, SL.y, 0.206); boom.add(L2);
+  const L3 = labelMesh('MUTE', 0.12, 0.04, '#cfd6dc', '700 78px sans-serif'); L3.position.set(0.0, -0.325, 0.206); boom.add(L3);
+  const plaque = labelMesh('BOB-OMB BATTLEFIELD', 1.6, 0.14, '#ffe9a8', '600 52px sans-serif');
+  plaque.position.set(BOOM.x, 0.35, BOOM.z + 0.51); scene.add(plaque);
+  const rsLabel = labelMesh('RESPAWN', 0.46, 0.12, '#ffb36b', '700 90px sans-serif');
+  rsLabel.position.set(RESPAWN_BTN.x, 0.3, RESPAWN_BTN.z + 0.252); scene.add(rsLabel);
+
+  const boomUI = { dirty: true, lastBtn: -9 };
+  function refreshBoomUI() {
+    knob.position.x = -SL.half + audio.vol * SL.half * 2;
+    leds.forEach((l, i) => { l.m.material.color.setHex(((i + 0.5) / 10 <= audio.vol && !audio.muted) ? l.on : 0x20262b); });
+    if (audio.muted) { muteMat.color.setHex(0xff4b3a); muteMat.emissive.setHex(0x5a0c00); }
+    else { muteMat.color.setHex(0x3fbf7a); muteMat.emissive.setHex(0x0a3a1d); }
+    boomUI.dirty = false;
+  }
+
+  /* ----------------------------------------------------------------- mirror */
+  // Big standing mirror behind the spawn. The reflection camera hides the frame and clips everything
+  // behind the glass (oblique near plane), otherwise the frame's back panel blocks the view.
+  (function () {
+    const W = 5.2, H = 3.6, CY = 2.1, T = 0.16, MZ = 5.6;
+    const g = new THREE.Group(); g.position.set(0, CY, MZ); g.rotation.y = Math.PI; scene.add(g);
+    const rt = new THREE.WebGLRenderTarget(1024, 1024);
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { tex: { value: rt.texture }, textureMatrix: { value: new THREE.Matrix4() } },
+      vertexShader: 'uniform mat4 textureMatrix; varying vec4 vUv; void main(){ vUv = textureMatrix * vec4(position,1.0); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+      fragmentShader: 'uniform sampler2D tex; varying vec4 vUv; void main(){ vec4 c = texture2DProj(tex, vUv); gl_FragColor = vec4(c.rgb * vec3(0.96,1.0,1.0), 1.0); }'
+    });
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(W, H), mat); m.position.z = 0.002; g.add(m);
+    const wood = lam(0x8a6a4a);
+    const fb = (w, h, d, x, y, z) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wood); b.position.set(x, y, z); g.add(b); };
+    fb(W + 2 * T, T, 0.1, 0, H / 2 + T / 2, 0.03); fb(W + 2 * T, T, 0.1, 0, -H / 2 - T / 2, 0.03);
+    fb(T, H, 0.1, -W / 2 - T / 2, 0, 0.03); fb(T, H, 0.1, W / 2 + T / 2, 0, 0.03);
+    fb(W + 2 * T, H + 2 * T, 0.06, 0, 0, -0.05);
+    const legH = CY - H / 2 - T;
+    fb(0.16, legH, 0.16, -W * 0.4, -CY + legH / 2, -0.05); fb(0.16, legH, 0.16, W * 0.4, -CY + legH / 2, -0.05);
+    boxes.push({ min: new V3(-W / 2 - T, 0, MZ - 0.02), max: new V3(W / 2 + T, CY + H / 2 + T, MZ + 0.1), mat: 'wood' });   // solid, so nothing walks through the glass
+    const rp = new V3(), cp = new V3(), nrm = new V3(), view = new V3(), look = new V3(), tgt = new V3();
+    const rotM = new THREE.Matrix4(), vc = new THREE.PerspectiveCamera(), tm = mat.uniforms.textureMatrix.value;
+    const clip = new THREE.Plane(), clipV = new THREE.Vector4(), qV = new THREE.Vector4();
+    vc.layers.enable(5);               // layer 5 holds the player's head and eyes: only the mirror camera draws it
+    m.onBeforeRender = function (rdr, scn, cam) {
+      rp.setFromMatrixPosition(m.matrixWorld); cp.setFromMatrixPosition(cam.matrixWorld);
+      rotM.extractRotation(m.matrixWorld); nrm.set(0, 0, 1).applyMatrix4(rotM);
+      view.subVectors(rp, cp); if (view.dot(nrm) > 0) return;
+      view.reflect(nrm).negate().add(rp);
+      rotM.extractRotation(cam.matrixWorld);
+      look.set(0, 0, -1).applyMatrix4(rotM).add(cp);
+      tgt.subVectors(rp, look).reflect(nrm).negate().add(rp);
+      vc.position.copy(view); vc.up.set(0, 1, 0).applyMatrix4(rotM).reflect(nrm); vc.lookAt(tgt);
+      vc.far = cam.far; vc.updateMatrixWorld(); vc.projectionMatrix.copy(cam.projectionMatrix);
+      tm.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
+      tm.multiply(vc.projectionMatrix).multiply(vc.matrixWorldInverse).multiply(m.matrixWorld);
+      // oblique near plane: the reflection camera ignores everything behind the glass
+      clip.setFromNormalAndCoplanarPoint(nrm, rp).applyMatrix4(vc.matrixWorldInverse);
+      clipV.set(clip.normal.x, clip.normal.y, clip.normal.z, clip.constant);
+      const pe = vc.projectionMatrix.elements;
+      qV.x = (Math.sign(clipV.x) + pe[8]) / pe[0]; qV.y = (Math.sign(clipV.y) + pe[9]) / pe[5]; qV.z = -1; qV.w = (1 + pe[10]) / pe[14];
+      clipV.multiplyScalar(2 / clipV.dot(qV));
+      pe[2] = clipV.x; pe[6] = clipV.y; pe[10] = clipV.z + 1 - 0.003; pe[14] = clipV.w;
+      const cur = rdr.getRenderTarget(), xrOn = rdr.xr.enabled;
+      g.visible = false; rdr.xr.enabled = false;
+      rdr.setRenderTarget(rt); rdr.render(scn, vc);
+      rdr.xr.enabled = xrOn; rdr.setRenderTarget(cur); g.visible = true;
+      if (cam.viewport !== undefined) rdr.state.viewport(cam.viewport);
+    };
+  })();
+
+  /* ---------------------------------------------------------- yellow splashes */
+  const drops = [], puddles = [], leakPools = [];
+  {
+    const dg = new THREE.SphereGeometry(1, 6, 5), dm0 = new THREE.MeshBasicMaterial({ color: 0xffd32a });
+    for (let i = 0; i < 420; i++) {
+      const m = new THREE.Mesh(dg, dm0); m.visible = false; scene.add(m);
+      drops.push({ m, p: new V3(), v: new V3(), life: 0, r: 0.02, src: -1 });
+    }
+    const pg = new THREE.CircleGeometry(1, 16); pg.rotateX(-Math.PI / 2);
+    for (let i = 0; i < 24; i++) {
+      const m = new THREE.Mesh(pg, new THREE.MeshBasicMaterial({ color: 0xffcf20, transparent: true, opacity: 0.9, depthWrite: false }));
+      m.visible = false; scene.add(m); puddles.push({ m, life: 0 });
+    }
+    const lg = new THREE.CircleGeometry(1, 32); lg.rotateX(-Math.PI / 2);
+    for (let i = 0; i < 8; i++) {
+      const m = new THREE.Mesh(lg, new THREE.MeshBasicMaterial({ color: 0xffc81e, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+      m.visible = false; scene.add(m); leakPools.push({ m, vol: 0, placed: false, x: 0, z: 0 });
+    }
+  }
+  let dropIdx = 0, puddleIdx = 0;
+  function splash(pos, dir, strength) {
+    if (strength < 0.12) return;
+    const s = Math.min(1, strength), n = 6 + Math.floor(s * 18);
+    for (let k = 0; k < n; k++) {
+      const d = drops[dropIdx++ % drops.length];
+      d.src = -1; d.p.copy(pos);
+      d.v.set(Math.random() - 0.5, Math.random() * 0.8 + 0.2, Math.random() - 0.5).multiplyScalar((1 + Math.random() * 3.2) * (0.5 + s));
+      if (dir) d.v.addScaledVector(dir, 1.2 + s * 2.5);
+      d.life = 0.45 + Math.random() * 0.5; d.r = 0.012 + Math.random() * 0.022 * (0.6 + s);
+      d.m.visible = true; d.m.position.copy(d.p); d.m.scale.setScalar(d.r);
+    }
+  }
+  // liquid oozing out of a torn dummy: src 0 = upper half, 1 = lower half. Drops that reach the ground grow that half's puddle.
+  function leakDrop(src, pos, nrm) {
+    const d = drops[dropIdx++ % drops.length];
+    d.src = src; d.p.copy(pos); d.p.x += (Math.random() - 0.5) * 0.1; d.p.z += (Math.random() - 0.5) * 0.1;
+    d.v.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(0.5).addScaledVector(nrm, 0.5 + Math.random() * 0.7);
+    d.life = 1.6; d.r = 0.012 + Math.random() * 0.014; d.m.visible = true; d.m.position.copy(d.p); d.m.scale.setScalar(d.r);
+  }
+  function leakLand(src, x, z) {
+    const q = leakPools[src];
+    if (!q.placed || Math.hypot(x - q.x, z - q.z) > 0.6) { q.x = x; q.z = z; q.placed = true; }
+    else { q.x += (x - q.x) * 0.15; q.z += (z - q.z) * 0.15; }
+    q.vol += 0.004;
+    q.m.position.set(q.x, 0.013 + src * 0.0004 + (src >> 1) * 0.0008, q.z); q.m.scale.setScalar(0.1 + 0.6 * Math.sqrt(Math.min(1, q.vol))); q.m.visible = true;
+  }
+  function leakClear(idx) { leakPools.forEach((q, n) => { if (idx !== undefined && (n >> 1) !== idx) return; q.vol = 0; q.placed = false; q.m.visible = false; }); }
+  function leakClearOld() { leakPools.forEach((q) => { q.vol = 0; q.placed = false; q.m.visible = false; }); }
+  function puddle(x, z, r) {
+    const q = puddles[puddleIdx++ % puddles.length];
+    q.m.position.set(x, 0.011 + (puddleIdx % 7) * 0.0002, z); q.m.scale.setScalar(r * 1.5);
+    q.life = 4; q.m.visible = true; q.m.material.opacity = 0.9;
+  }
+  function updateDrops(dt) {
+    for (const d of drops) {
+      if (d.life <= 0) continue;
+      d.life -= dt; d.v.y -= G * dt; d.p.addScaledVector(d.v, dt);
+      if (d.p.y < 0.015) {
+        if (d.src >= 0) leakLand(d.src, d.p.x, d.p.z); else if (Math.random() < 0.4) puddle(d.p.x, d.p.z, d.r * 3);
+        d.life = 0;
+      }
+      if (d.life <= 0) { d.m.visible = false; continue; }
+      d.m.position.copy(d.p); d.m.scale.setScalar(d.r * Math.min(1, d.life * 3));
+    }
+    for (const q of puddles) {
+      if (q.life <= 0) continue;
+      q.life -= dt;
+      if (q.life <= 0) { q.m.visible = false; continue; }
+      q.m.material.opacity = 0.9 * Math.min(1, q.life / 1.5);
+    }
+  }
+
+  /* ------------------------------------------------------------------ balls */
+  const balls = [];
+  const ballColors = [0xff6a55, 0x5fd6b8, 0xffc928, 0x7aa8ff, 0xf2f2f2, 0xc98bff];
+  for (let i = 0; i < 14; i++) {
+    const r = 0.1 + Math.random() * 0.14;
+    const m = new THREE.Mesh(new THREE.SphereGeometry(r, 18, 12), lam(ballColors[i % ballColors.length]));
+    scene.add(m);
+    const b = { m, r, p: new V3(), v: new V3(), cool: 0 };
+    resetBall(b); balls.push(b);
+  }
+  function resetBall(b) {
+    b.p.set((Math.random() - 0.5) * 8, 1.5 + Math.random() * 2, -1.5 - Math.random() * 1.5 + (Math.random() > 0.5 ? 0 : 3));
+    b.p.x += b.p.x > -0.9 && b.p.x < 0.9 && b.p.z < -3 ? 2 : 0;
+    b.v.set(0, 0, 0);
+  }
+  const ballCols = balls.map((b, i) => ({ id: 'b' + i, p: b.p, v: b.v, r: b.r, ball: true }));
+
+  /* ----------------------------------------------------------------- hands */
+  const handMat = new THREE.MeshPhongMaterial({ color: 0xffd02a, emissive: 0x4a3300, shininess: 90 });
+  const hands = [0, 1].map((i) => {
+    const grip = renderer.xr.getControllerGrip(i); rig.add(grip);
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(HAND_R, 24, 16), handMat.clone());
+    grip.add(ball);
+    const h = { i, grip, ball, connected: false, src: null, had: false, touching: false, grab: -1, sqPrev: false,
+                prevLocal: new V3(), w: new V3(), wPrev: new V3(), vel: new V3(), btnPrev: [false, false] };
+    grip.addEventListener('connected', (e) => { h.connected = true; h.src = e.data; h.had = false; });
+    grip.addEventListener('disconnected', () => { releaseHand(h); h.connected = false; h.src = null; h.had = false; });
+    return h;
+  });
+  function buzz(h, s, ms) {
+    try { const a = h && h.src && h.src.gamepad && h.src.gamepad.hapticActuators; if (a && a[0] && a[0].pulse) a[0].pulse(s, ms); } catch (e) { /* ignore */ }
+  }
+  const handLive = (h) => h.connected && h.grip.position.lengthSq() > 1e-6;
+
+  /* ------------------------------------------------------------------ dummy jar */
+  // The dummy is a jar too: a rigid body made of 16 verlet particles in four rings
+  // (rings 0-1 = lower half, rings 2-3 = upper half). Standing = kinematic pose. Hit or grabbed = tumbles.
+  // A few seconds after he settles he blends back upright. Pull the halves apart and the links between
+  // them break: the glass splits at mid height, liquid pours out, and a puddle forms until you respawn.
+  const RING_Y = [0.1, 0.2, 0.43, 0.53], RC = 0.2, PRAD = 0.1, CUT_H = JAR_H * 0.5;
+  const LOC = [];
+  for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) LOC.push([(k & 1) ? RC : -RC, RING_Y[r], (k & 2) ? RC : -RC]);
+  const NP = LOC.length, isTopHalf = (i) => i >= 8;
+  const LINKS = [];
+  for (let a = 0; a < NP; a++) for (let b = a + 1; b < NP; b++) {
+    const A = LOC[a], B = LOC[b];
+    LINKS.push({ a, b, rest: Math.hypot(A[0] - B[0], A[1] - B[1], A[2] - B[2]), cross: isTopHalf(a) !== isTopHalf(b) });
+  }
+  const UPV = new V3(0, 1, 0), ZV = new V3(0, 0, 1), qTilt = new THREE.Quaternion(), tOrg = new V3();
+  const tA = new V3(), tB = new V3(), tU = new V3(), tR = new V3(), tF = new V3(), tR2 = new V3(), basisM = new THREE.Matrix4();
+  function placeParticles(origin, q, out) {
+    for (let i = 0; i < NP; i++) out[i].set(LOC[i][0], LOC[i][1], LOC[i][2]).applyQuaternion(q).add(origin);
+  }
+  function frameOfP(pts, lo, mid, hi, yOff, q, origin) {
+    tA.set(0, 0, 0); for (let i = lo; i < mid; i++) tA.add(pts[i]); tA.multiplyScalar(1 / (mid - lo));
+    tB.set(0, 0, 0); for (let i = mid; i < hi; i++) tB.add(pts[i]); tB.multiplyScalar(1 / (hi - mid));
+    tU.copy(tB).sub(tA).normalize();
+    tR.set(0, 0, 0); for (let i = lo; i < hi; i++) tR.addScaledVector(pts[i], LOC[i][0] > 0 ? 1 : -1);
+    tR.normalize();
+    tF.crossVectors(tR, tU).normalize(); tR2.crossVectors(tU, tF);
+    basisM.makeBasis(tR2, tU, tF); q.setFromRotationMatrix(basisM);
+    origin.copy(tA).addScaledVector(tU, -yOff);
+  }
+  function centerOfP(pts, out, lo, hi) {
+    out.set(0, 0, 0); for (let i = lo; i < hi; i++) out.add(pts[i]); return out.multiplyScalar(1 / (hi - lo));
+  }
+
+  function makeEyes(y, layer) {
+    const g = new THREE.Group(); g.position.y = y;
+    const white = new THREE.MeshLambertMaterial({ color: 0xffffff }), black = new THREE.MeshBasicMaterial({ color: 0x111418 });
+    [-1, 1].forEach((sx) => {
+      const e = new THREE.Mesh(new THREE.SphereGeometry(0.055, 16, 12), white); e.position.set(sx * 0.105, 0, -0.275); g.add(e);
+      const p = new THREE.Mesh(new THREE.SphereGeometry(0.028, 12, 8), black); p.position.set(sx * 0.105, 0, -0.315); g.add(p);
+    });
+    if (layer) g.traverse((o) => o.layers.set(layer));
+    return g;
+  }
+
+  function makeDeadEyes(y) {
+    const g = new THREE.Group(); g.position.y = y; const m = new THREE.MeshBasicMaterial({ color: 0x111418 });
+    [-1, 1].forEach((sx) => [0.785, -0.785].forEach((a) => {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.022, 0.01), m); b.position.set(sx * 0.105, 0, -0.3); b.rotation.z = a; g.add(b);
+    }));
+    return g;
+  }
+  const bullseyeTex = (() => {
+    const cv = document.createElement('canvas'); cv.width = cv.height = 128; const x = cv.getContext('2d');
+    [['#ffffff', 60], ['#e0422e', 46], ['#ffffff', 32], ['#e0422e', 18], ['#ffffff', 7]].forEach(([c, r]) => { x.fillStyle = c; x.beginPath(); x.arc(64, 64, r, 0, 6.3); x.fill(); });
+    return new THREE.CanvasTexture(cv);
+  })();
+  const mkTarget = () => { const m = new THREE.Mesh(new THREE.CircleGeometry(0.1, 24), new THREE.MeshBasicMaterial({ map: bullseyeTex, transparent: true })); m.rotation.y = Math.PI; return m; };
+  const faceYaw = (x, z) => Math.atan2(x, z);           // jar front is local -z, so it faces the origin from (x, z)
+  const qYaw = new THREE.Quaternion();
+  const SAY = {
+    hit: ['Ow! What the hell?!', 'Son of a bitch!', 'Hey, watch it, asshole!', 'Ow, my glass! Dammit!', 'Bastard! That hurt!', 'Shit! Why?!', 'Fuck off!', 'Piss off, you prick!'],
+    grab: ['Hey! Put me down, you bastard!', 'Let go of me, dammit!', 'What the fuck are you doing?!', 'Oh shit, oh shit, oh shit!'],
+    air: ['Aaaaah, shit!', "I'm flying, goddammit!", 'Fuuuuuck!', 'Oh crap oh crap oh crap!'],
+    ouch: ['Ow, my ass!', 'Goddamn it!', 'Ugh, shit.', 'Bloody hell, my liquid!'],
+    getup: ['Right. That was bullshit.', "Damn it, I'm up, I'm up.", "I'm gonna kick your ass.", 'Bloody hell. Jar problems.'],
+    idle: ["Damn, I'm bored.", 'What a shitty day to be a jar.', 'Why the hell is it so yellow in here?', 'Bollocks, I forgot my lid.', "Holy crap, a bird. Nope.", 'I need a drink. Oh wait, I am one.'],
+    notice: ['What the hell are you looking at?', 'Back off, jar-face, or I will smash you.', 'Hey! Yeah, you! Piss off!', 'Nice jar, asshole.'],
+    rip1: ["Oh shit! I'm in two pieces!", 'Aaaargh! Holy fucking shit!'],
+    rip2: ['Fuck... tell my lid... I loved her.', 'Goddamn... it was... a shit life...', "Damn... I'm... drained..."],
+    respawn: ["Oh great, I'm back. Bloody hell.", 'Back again? Shit.']
+  };
+  const speechG = { mode: ('speechSynthesis' in window) ? 'tts' : 'blip', last: -9, owner: null };
+  const pickOne = (a) => a[Math.floor(Math.random() * a.length)];
+  const NAMES = ['Gus', 'Brenda', 'Dale', 'Mabel'], VPITCH = [1.55, 1.0, 0.8, 1.9], VRATE = [1.1, 0.95, 1.0, 1.25];
+  const HOMES = [[2.6, -2.2], [-9, -10], [12, 7], [-15, 6]];
+  const dums = [];
+  const capEl = $('caption');
+  let voiceList = [];
+  const loadVoices = () => { try { voiceList = window.speechSynthesis.getVoices().filter((v) => /^en/i.test(v.lang)); } catch (e) { voiceList = []; } };
+  if ('speechSynthesis' in window) { loadVoices(); try { window.speechSynthesis.addEventListener('voiceschanged', loadVoices); } catch (e) { /* ignore */ } }
+
+  function makeDummy(idx) {
+  const NAME = NAMES[idx % NAMES.length];
+  const DUMMY_HOME = new V3(HOMES[idx % HOMES.length][0], 0, HOMES[idx % HOMES.length][1]);
+  const self = {};
+
+  const dm = { base: DUMMY_HOME.clone(), yaw: 0, state: 'stand', t: 0, rest: 0, calm: 0, dt2: 1 / 120, sfxCd: 0,
+               torn: false, dead: false, leak: 0, leakAcc: [0, 0], p: [], o: [], pin: [], cd: {},
+               w: { tx: 0, tz: 0, wait: 1, walking: false, phase: 0, stuck: 0, lookT: 0, noticeCd: 0, mutterT: 8 },
+               cutU: new V3(), cutL: new V3(), nU: new V3(0, -1, 0), nL: new V3(0, 1, 0),
+               fromO: new V3(), fromQ: new THREE.Quaternion(), toQ: new THREE.Quaternion() };
+  for (let i = 0; i < NP; i++) { dm.p.push(new V3()); dm.o.push(new V3()); dm.pin.push(false); }
+  const frameOf = (lo, mid, hi, yOff, q, origin) => frameOfP(dm.p, lo, mid, hi, yOff, q, origin);
+  const dmCenter = (out, lo, hi) => centerOfP(dm.p, out, lo, hi);
+
+  const dg = new THREE.Group(); scene.add(dg);
+  const dWhole = makeJar(JAR_R, JAR_H, JAR_LEVEL, false); dg.add(dWhole.group);
+  dWhole.group.add(makeEyes(0.44, 0));
+  { const t = mkTarget(); t.position.set(0, 0.2, -0.2995); dWhole.group.add(t); }
+  const dBot = new THREE.Group(), dTop = new THREE.Group(); dg.add(dBot); dg.add(dTop); dBot.visible = dTop.visible = false;
+  {
+    const R = JAR_R, rB = R * 0.94, rMid = R * (0.94 + 0.06 * 0.5);
+    const glass = new THREE.MeshLambertMaterial({ color: 0xcfeff0, transparent: true, opacity: 0.2, side: THREE.DoubleSide, depthWrite: false });
+    const liq = new THREE.MeshLambertMaterial({ color: 0xffc928, emissive: 0x6a4300 });
+    const cap = new THREE.MeshBasicMaterial({ color: 0xffe27a, side: THREE.DoubleSide });
+    const rimM = new THREE.MeshLambertMaterial({ color: 0xeafcff });
+    // lower half: glass cup full of liquid, yellow cut face on top
+    const g1 = new THREE.Mesh(new THREE.CylinderGeometry(rMid, rB, CUT_H, 28, 1, true), glass); g1.position.y = CUT_H / 2; g1.renderOrder = 2; dBot.add(g1);
+    const l1 = new THREE.Mesh(new THREE.CylinderGeometry(rMid * 0.97, rB * 0.97, CUT_H, 28), liq); l1.position.y = CUT_H / 2 + 0.004; dBot.add(l1);
+    const b1 = new THREE.Mesh(new THREE.CircleGeometry(rB, 28), glass); b1.rotation.x = -Math.PI / 2; b1.position.y = 0.003; dBot.add(b1);
+    const c1 = new THREE.Mesh(new THREE.CircleGeometry(rMid * 0.97, 28), cap); c1.rotation.x = -Math.PI / 2; c1.position.y = CUT_H + 0.005; dBot.add(c1);
+    const r1 = new THREE.Mesh(new THREE.TorusGeometry(rMid, R * 0.04, 8, 32), rimM); r1.rotation.x = Math.PI / 2; r1.position.y = CUT_H; dBot.add(r1);
+    // upper half: open glass ring with the top rim and the eyes
+    const g2 = new THREE.Mesh(new THREE.CylinderGeometry(R, rMid, CUT_H, 28, 1, true), glass); g2.position.y = CUT_H / 2; g2.renderOrder = 2; dTop.add(g2);
+    const r2 = new THREE.Mesh(new THREE.TorusGeometry(R, R * 0.05, 8, 32), rimM); r2.rotation.x = Math.PI / 2; r2.position.y = CUT_H; dTop.add(r2);
+    const r3 = new THREE.Mesh(new THREE.TorusGeometry(rMid, R * 0.04, 8, 32), rimM); r3.rotation.x = Math.PI / 2; dTop.add(r3);
+    dTop.add(makeDeadEyes(0.44 - CUT_H));
+  }
+  const dq = new THREE.Quaternion(), dO = new V3();
+
+  
+  function updateDummyVisual() {
+    if (!dm.torn) {
+      dBot.visible = dTop.visible = false; dWhole.group.visible = true;
+      frameOf(0, 8, 16, 0.15, dq, dO);
+      dWhole.group.position.copy(dO); dWhole.group.quaternion.copy(dq);
+    } else {
+      dWhole.group.visible = false; dBot.visible = dTop.visible = true;
+      frameOf(0, 4, 8, 0.1, dq, dO);
+      dBot.position.copy(dO); dBot.quaternion.copy(dq);
+      dm.cutL.copy(dO).addScaledVector(tU, CUT_H); dm.nL.copy(tU);
+      frameOf(8, 12, 16, 0.43 - CUT_H, dq, dO);
+      dTop.position.copy(dO); dTop.quaternion.copy(dq);
+      dm.cutU.copy(dO); dm.nU.copy(tU).negate();
+    }
+  }
+  function standPose(out, bob, tilt) {
+    qYaw.setFromAxisAngle(UPV, dm.yaw);
+    if (tilt) { qTilt.setFromAxisAngle(ZV, tilt); qYaw.multiply(qTilt); }
+    tOrg.copy(dm.base); tOrg.y += bob || 0; placeParticles(tOrg, qYaw, out);
+  }
+  function dummyReset() {
+    dm.base.copy(DUMMY_HOME);
+    { const t = new V3(); let r = 0, a = 0;
+      for (let n = 0; n < 40; n++) {
+        t.set(DUMMY_HOME.x + Math.cos(a) * r, 0.4, DUMMY_HOME.z + Math.sin(a) * r);
+        if (!resolve(t, 0.45)) { dm.base.set(t.x, 0, t.z); break; }
+        r += 0.5; a += 2.4;
+      } } dm.yaw = faceYaw(dm.base.x, dm.base.z); dm.state = 'stand'; dm.t = 0; dm.rest = 0; dm.calm = 0;
+    dm.torn = false; dm.leak = 0; dm.leakAcc[0] = dm.leakAcc[1] = 0; leakClear(idx);
+    dm.pin.fill(false); hands.forEach((h) => { if (h.gd === self) h.grab = -1; });
+    dm.dead = false; dm.w.wait = 1.5; dm.w.walking = false; dm.w.phase = 0; dm.w.lookT = 0; dm.w.stuck = 0; dm.w.mutterT = 6; pickTarget();
+    dHands.forEach((hh) => { hh.init = false; }); silence();
+    standPose(dm.p); dm.p.forEach((p, i) => dm.o[i].copy(p));
+  }
+  function toRagdoll() {
+    if (dm.state === 'ragdoll') return;
+    dm.state = 'ragdoll'; dm.t = 0; dm.rest = 0; dm.calm = 0;
+    dm.p.forEach((p, i) => dm.o[i].copy(p));
+  }
+  function startGetUp() {
+    const c = dmCenter(new V3(), 0, NP);
+    dm.base.set(c.x, 0, c.z);
+    const t = new V3(c.x, 0.4, c.z);
+    if (resolve(t, 0.35)) { dm.base.x = t.x; dm.base.z = t.z; }
+    dm.base.x = Math.max(-56, Math.min(56, dm.base.x)); dm.base.z = Math.max(-56, Math.min(56, dm.base.z));
+    const head = new V3(); getHead(head);
+    dm.yaw = Math.atan2(-(head.x - dm.base.x), -(head.z - dm.base.z));
+    frameOf(0, 8, 16, 0.15, dm.fromQ, dm.fromO);
+    dm.toQ.setFromAxisAngle(UPV, dm.yaw);
+    dm.state = 'getup'; dm.t = 0; say('getup');
+  }
+  function dummyHit(contact, v, spd, c) {
+    toRagdoll(); dm.rest = 0; dm.calm = 0;
+    const vv = v.clone().clampLength(0, 14);
+    for (let i = 0; i < NP; i++) {
+      if (dm.pin[i]) continue;
+      const w = 0.3 + 0.7 * Math.exp(-contact.distanceToSquared(dm.p[i]) / 0.3);
+      dm.o[i].x -= vv.x * w * 0.85 * dm.dt2;
+      dm.o[i].y -= (vv.y * 0.85 + 1.6 * Math.min(1, spd / 6)) * w * dm.dt2;
+      dm.o[i].z -= vv.z * w * 0.85 * dm.dt2;
+    }
+    const k = Math.min(1, spd / 8);
+    say('hit');
+    sfx('dummy', k, contact);
+    splash(contact, vv.lengthSq() > 1e-4 ? vv.clone().normalize() : null, k);
+    if (c && c.h) buzz(c.h, Math.min(1, 0.2 + k), 50);
+  }
+  function ripDummy() {
+    if (dm.torn) return;
+    dm.torn = true; dm.dead = true; dm.leak = 1; dm.leakAcc[0] = dm.leakAcc[1] = 0;
+    toRagdoll(); dm.rest = 0;
+    const mid = dmCenter(new V3(), 0, NP);
+    frameOf(0, 8, 16, 0.15, dq, dO);
+    const axis = tU.clone();
+    for (let i = 0; i < NP; i++) { if (dm.pin[i]) continue; dm.o[i].addScaledVector(axis, -(isTopHalf(i) ? 1 : -1) * 2.2 * dm.dt2); }
+    updateDummyVisual();
+    splash(mid, null, 1); sfx('rip', 1, mid); sfx('dummy', 0.8, mid);
+    hands.forEach((h) => buzz(h, 1, 150));
+    dieSequence();
+  }
+  function nearest(wp) {
+    let best = -1, bd = 1e9;
+    dm.p.forEach((p, i) => { const d = p.distanceTo(wp); if (d < bd) { bd = d; best = i; } });
+    return { i: best, dist: bd };
+  }
+  function grabAt(h, best) {
+    toRagdoll(); h.grab = best; h.gd = self; dm.pin[best] = true; dm.rest = 0; buzz(h, 0.4, 40); say('grab');
+  }
+
+  function releaseH(h) {
+    if (h.grab < 0) return;
+    const i = h.grab; h.grab = -1; h.gd = null; dm.pin[i] = false; dm.rest = 0;
+    const v = h.vel.clone().clampLength(0, 12);
+    if (v.length() > 4) say('air');
+    for (let j = 0; j < NP; j++) {
+      if (dm.pin[j]) continue;
+      if (j === i) dm.o[j].copy(dm.p[j]).addScaledVector(v, -dm.dt2);
+      else dm.o[j].addScaledVector(v, -0.8 * dm.dt2);
+    }
+  }
+  const gqA = new THREE.Quaternion();
+  function step(dt, time, cols) {
+    for (const k in dm.cd) if (dm.cd[k] > 0) dm.cd[k] -= dt;
+    if (dm.sfxCd > 0) dm.sfxCd -= dt;
+    hands.forEach((h) => {                       // a held particle follows the hand
+      if (h.grab >= 0 && h.gd === self) { if (dm.state !== 'ragdoll') { h.grab = -1; return; } dm.p[h.grab].copy(h.w); dm.o[h.grab].copy(h.w); dm.rest = 0; dm.calm = 0; }
+    });
+    if (dm.state === 'stand') {
+      wanderStep(dt);
+      const wk = dm.w.walking, ph = dm.w.phase;
+      standPose(dm.p, wk ? Math.abs(Math.sin(ph)) * 0.07 : 0, wk ? Math.sin(ph) * 0.07 : 0);
+      dm.p.forEach((p, i) => dm.o[i].copy(p));
+    } else if (dm.state === 'ragdoll') {
+      dm.t += dt; dm.rest += dt;
+      const sub = 2, h = dt / sub; dm.dt2 = h;
+      const pre = new V3(), vv = new V3(), tp = new V3();
+      for (let s = 0; s < sub; s++) {
+        for (let i = 0; i < NP; i++) {
+          if (dm.pin[i]) continue;
+          const p = dm.p[i], o = dm.o[i];
+          vv.copy(p).sub(o).multiplyScalar(0.996).clampLength(0, 22 * h);
+          o.copy(p); p.add(vv); p.y -= G * h * h;
+        }
+        for (let it = 0; it < 4; it++) {
+          for (const L of LINKS) {
+            if (dm.torn && L.cross) continue;
+            const A = dm.p[L.a], B = dm.p[L.b];
+            vv.copy(B).sub(A); const len = vv.length() || 1e-6, diff = (len - L.rest) / len;
+            const wa = dm.pin[L.a] ? 0 : 1, wb = dm.pin[L.b] ? 0 : 1, ws = wa + wb; if (!ws) continue;
+            A.addScaledVector(vv, diff * wa / ws); B.addScaledVector(vv, -diff * wb / ws);
+          }
+        }
+        for (let i = 0; i < NP; i++) {
+          if (dm.pin[i]) continue;
+          const p = dm.p[i], o = dm.o[i];
+          pre.copy(p); tp.copy(p);
+          if (resolve(tp, PRAD)) {
+            vv.copy(pre).sub(o);
+            const vn = vv.dot(gN);
+            if (vn < 0) {
+              vv.addScaledVector(gN, -vn * 1.12);
+              if (-vn / h > 3.5 && dm.sfxCd <= 0) { sfx('dummy', -vn / h / 9, tp); dm.sfxCd = 0.14; if (-vn / h > 6) say('ouch'); }
+            }
+            if (gN.y > 0.5) { vv.x *= 0.78; vv.z *= 0.78; }
+            p.copy(tp); o.copy(p).sub(vv);
+          }
+        }
+      }
+      // rip: one hand on each half, pulled until the links between the halves stretch
+      if (!dm.torn) {
+        let up = false, lo = false;
+        hands.forEach((hd) => { if (hd.grab >= 0 && hd.gd === self) { if (isTopHalf(hd.grab)) up = true; else lo = true; } });
+        if (up && lo) {
+          let mx = 0; for (const L of LINKS) if (L.cross) mx = Math.max(mx, dm.p[L.a].distanceTo(dm.p[L.b]) / L.rest);
+          if (mx > 1.7) ripDummy();
+        }
+      }
+      let sp = 0; for (let i = 0; i < NP; i++) sp += dm.p[i].distanceTo(dm.o[i]) / dm.dt2;
+      sp /= NP;
+      dm.calm = sp < 0.4 ? dm.calm + dt : 0;
+      const c0 = dm.p[0];
+      if (c0.y < -6 || Math.abs(c0.x) > 58 || Math.abs(c0.z) > 58) dummyReset();
+      else if (!dm.torn && ((dm.rest > 3.2 && dm.calm > 0.6) || dm.rest > 9)) startGetUp();
+    } else if (dm.state === 'getup') {
+      dm.t += dt;
+      const u = Math.min(1, dm.t / 1.4), e = u * u * (3 - 2 * u);
+      dO.lerpVectors(dm.fromO, dm.base, e); dO.y += Math.sin(Math.PI * u) * 0.25;
+      gqA.copy(dm.fromQ).slerp(dm.toQ, e);
+      placeParticles(dO, gqA, dm.p); dm.p.forEach((p, i) => dm.o[i].copy(p));
+      if (u >= 1) { dm.state = 'stand'; dm.w.wait = 1; pickTarget(); }
+    }
+    // liquid pouring from both cut faces (the lower half holds the liquid, so it pours much more)
+    if (dm.torn && dm.leak > 0) {
+      dm.leak = Math.max(0, dm.leak - dt / 9);
+      for (let src = 0; src < 2; src++) {
+        dm.leakAcc[src] += dt * (src === 0 ? 18 : 70) * (0.3 + 0.7 * dm.leak);
+        while (dm.leakAcc[src] >= 1) { dm.leakAcc[src] -= 1; leakDrop(idx * 2 + src, src === 0 ? dm.cutU : dm.cutL, src === 0 ? dm.nU : dm.nL); }
+      }
+    }
+    // hit tests (hands, body and balls)
+    for (const c of cols) {
+      if ((dm.cd[c.id] || 0) > 0) continue;
+      for (let i = 0; i < NP; i++) {
+        const q = dm.p[i], dx = q.x - c.p.x, dy = q.y - c.p.y, dz = q.z - c.p.z, d = Math.hypot(dx, dy, dz);
+        if (d >= c.r + PRAD + 0.06 || d < 1e-5) continue;
+        const pv = dm.state === 'ragdoll' ? dm.p[i].clone().sub(dm.o[i]).multiplyScalar(1 / dm.dt2) : null;
+        const rel = ((c.v.x - (pv ? pv.x : 0)) * dx + (c.v.y - (pv ? pv.y : 0)) * dy + (c.v.z - (pv ? pv.z : 0)) * dz) / d;
+        if (rel > 1.6) { dummyHit(q.clone(), c.v, rel, c); dm.cd[c.id] = 0.28; break; }
+      }
+    }
+    updateDummyVisual();
+    updateDummyHands(dt, time);
+  }
+  const speech = { t: 0, pending: null };
+  const bubCv = document.createElement('canvas'); bubCv.width = 512; bubCv.height = 160;
+  const bubCtx = bubCv.getContext('2d'), bubTex = new THREE.CanvasTexture(bubCv);
+  const bubble = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 0.3125), new THREE.MeshBasicMaterial({ map: bubTex, transparent: true, depthWrite: false }));
+  bubble.visible = false; bubble.renderOrder = 10; scene.add(bubble);
+  const sayV = new V3(), sayC = new V3();
+  function drawBubble(text) {
+    const c = bubCtx; c.clearRect(0, 0, 512, 160);
+    c.fillStyle = '#ffffff'; c.strokeStyle = '#111418'; c.lineWidth = 6;
+    c.beginPath(); c.moveTo(34, 4); c.lineTo(478, 4); c.quadraticCurveTo(508, 4, 508, 34); c.lineTo(508, 106); c.quadraticCurveTo(508, 136, 478, 136);
+    c.lineTo(282, 136); c.lineTo(256, 158); c.lineTo(236, 136); c.lineTo(34, 136); c.quadraticCurveTo(4, 136, 4, 106); c.lineTo(4, 34); c.quadraticCurveTo(4, 4, 34, 4);
+    c.closePath(); c.fill(); c.stroke();
+    const words = text.split(' '), lines = []; let cur = '';
+    words.forEach((w) => { if ((cur + ' ' + w).trim().length > 22) { lines.push(cur); cur = w; } else cur = (cur + ' ' + w).trim(); });
+    if (cur) lines.push(cur);
+    const fs = lines.length > 2 ? 30 : lines.length > 1 ? 38 : 46;
+    c.fillStyle = '#111418'; c.font = '700 ' + fs + 'px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    lines.forEach((ln, i) => c.fillText(ln, 256, 70 + (i - (lines.length - 1) / 2) * (fs + 6)));
+    bubTex.needsUpdate = true;
+  }
+  function blips(text, dist) {
+    const c = audio.ctx; if (!c) return;
+    const pn = c.createPanner(); pn.panningModel = 'HRTF'; pn.distanceModel = 'inverse'; pn.refDistance = 2; pn.rolloffFactor = 1;
+    dmCenter(sayC, 0, NP);
+    if (pn.positionX) { pn.positionX.value = sayC.x; pn.positionY.value = sayC.y; pn.positionZ.value = sayC.z; } else pn.setPosition(sayC.x, sayC.y, sayC.z);
+    const g = c.createGain(); g.gain.value = Math.max(0.15, Math.min(0.5, 0.5 - dist / 120)); g.connect(pn); pn.connect(c.destination);
+    const base = 190 * VPITCH[idx % 4], step = 0.07 / VRATE[idx % 4]; let t = c.currentTime + 0.02, n = 0;
+    for (const ch of text.toLowerCase()) {
+      if (ch === ' ' || /[,.]/.test(ch)) { t += step * 0.8; continue; }
+      if (!/[a-z!?']/.test(ch)) continue;
+      const o = c.createOscillator(), e = c.createGain(), code = ch.charCodeAt(0);
+      o.type = 'sawtooth'; o.frequency.value = base * (0.8 + ((code * 7) % 13) / 13 * 0.9) * (ch === '!' ? 1.4 : 1);
+      e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(0.5, t + 0.012); e.gain.exponentialRampToValueAtTime(0.001, t + step * 0.95);
+      o.connect(e); e.connect(g); o.start(t); o.stop(t + step); t += step; if (++n > 90) break;
+    }
+  }
+  function tts(text, dist) {
+    if (speechG.mode === 'off') return;
+    if (speechG.mode === 'blip' || !('speechSynthesis' in window)) { blips(text, dist); return; }
+    try {
+      const ss = window.speechSynthesis; ss.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'en-US'; u.rate = VRATE[idx % 4] * (0.95 + Math.random() * 0.15);
+      u.pitch = Math.max(0.2, Math.min(2, VPITCH[idx % 4] * (0.92 + Math.random() * 0.16)));
+      u.volume = Math.max(0.3, Math.min(1, 1 - dist / 45));
+      if (voiceList.length) u.voice = voiceList[idx % voiceList.length];
+      ss.speak(u);
+    } catch (e) { /* speech not available: the captions still show */ }
+  }
+  function say(kind, force) {
+    if (dm.dead && !force) return;
+    const now = performance.now() / 1000;
+    if (!force && now - speechG.last < 1.8) return;
+    getHead(sayV); dmCenter(sayC, 0, NP);
+    const dist = sayV.distanceTo(sayC);
+    if (!force && dist > 45) return;
+    speechG.last = now; speechG.owner = self;
+    const text = pickOne(SAY[kind]);
+    speech.t = Math.max(2.6, text.length * 0.08);
+    drawBubble(text);
+    const who = document.createElement('span'); who.className = 'who'; who.textContent = NAME;
+    const msg = document.createElement('span'); msg.textContent = text;
+    capEl.textContent = ''; capEl.appendChild(who); capEl.appendChild(msg); capEl.hidden = false;
+    tts(text, dist);
+  }
+  function dieSequence() { speech.pending = { t: 2.6, kind: 'rip2' }; say('rip1', true); }
+  function updateSpeech(dt) {
+    if (speech.pending) { speech.pending.t -= dt; if (speech.pending.t <= 0) { const k = speech.pending.kind; speech.pending = null; say(k, true); } }
+    if (speech.t > 0) {
+      speech.t -= dt;
+      if (speech.t <= 0) { bubble.visible = false; if (speechG.owner === self) capEl.hidden = true; }
+      else {
+        dmCenter(sayC, dm.torn ? 8 : 0, NP); getHead(sayV);
+        bubble.position.set(sayC.x, sayC.y + (dm.torn ? 0.6 : 0.85), sayC.z);
+        bubble.scale.setScalar(Math.max(1, Math.min(4, sayV.distanceTo(sayC) / 4)));
+        bubble.lookAt(sayV); bubble.material.opacity = Math.min(1, speech.t / 0.4); bubble.visible = true;
+      }
+    }
+  }
+  function silence() { speech.pending = null; speech.t = 0; bubble.visible = false; if (speechG.owner === self) capEl.hidden = true; try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) { /* ignore */ } }
+
+  /* ------------------------------------------------------------- wandering + hands */
+  const wtmp = new V3();
+  function pickTarget() {
+    const w = dm.w;
+    w.tx = Math.max(-50, Math.min(50, dm.base.x + (Math.random() * 2 - 1) * 18));
+    w.tz = Math.max(-50, Math.min(50, dm.base.z + (Math.random() * 2 - 1) * 18));
+  }
+  function wanderStep(dt) {
+    const w = dm.w; getHead(wtmp);
+    const pdx = wtmp.x - dm.base.x, pdz = wtmp.z - dm.base.z, pd = Math.hypot(pdx, pdz);
+    if (w.noticeCd > 0) w.noticeCd -= dt;
+    if (pd < 3.2 && w.noticeCd <= 0 && w.lookT <= 0) { w.lookT = 2.2; w.noticeCd = 9; say('notice'); }
+    w.mutterT -= dt; if (w.mutterT <= 0) { w.mutterT = 9 + Math.random() * 10; if (pd < 35) say('idle'); }
+    let desired = null, moving = false;
+    if (w.lookT > 0) { w.lookT -= dt; desired = Math.atan2(-pdx, -pdz); }
+    else if (w.wait > 0) { w.wait -= dt; }
+    else {
+      const dx = w.tx - dm.base.x, dz = w.tz - dm.base.z, d = Math.hypot(dx, dz);
+      if (d < 0.5) { w.wait = 1.5 + Math.random() * 3; pickTarget(); }
+      else {
+        desired = Math.atan2(-dx, -dz);
+        let a = desired - dm.yaw; a = Math.atan2(Math.sin(a), Math.cos(a));
+        if (Math.abs(a) < 0.6) {
+          const step = 1.4 * dt, ox = dm.base.x, oz = dm.base.z;
+          wtmp.set(ox + dx / d * step, 0.34, oz + dz / d * step);
+          resolve(wtmp, 0.32);
+          dm.base.x = wtmp.x; dm.base.z = wtmp.z; moving = true;
+          if (Math.hypot(dm.base.x - ox, dm.base.z - oz) < step * 0.4) { w.stuck += dt; if (w.stuck > 0.8) { w.stuck = 0; pickTarget(); } } else w.stuck = 0;
+        }
+      }
+    }
+    if (desired !== null) { let a = desired - dm.yaw; a = Math.atan2(Math.sin(a), Math.cos(a)); dm.yaw += a * Math.min(1, dt * 4); }
+    if (moving) for (const o of dums) { if (o === self) continue; const ex = dm.base.x - o.dm.base.x, ez = dm.base.z - o.dm.base.z, ed = Math.hypot(ex, ez); if (ed < 0.8 && ed > 1e-4) { dm.base.x += ex / ed * (0.8 - ed) * 0.5; dm.base.z += ez / ed * (0.8 - ed) * 0.5; } }
+    w.walking = moving; if (moving) w.phase += dt * 7;
+  }
+  // yellow ball hands for the dummy: they float beside the jar and swing while he walks. When he dies they drop.
+  const dHands = [-1, 1].map((sx) => {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.07, 20, 14), handMat.clone()); scene.add(m);
+    return { m, sx, p: new V3(), v: new V3(), init: false };
+  });
+  const dhA = new V3();
+  function updateDummyHands(dt, time) {
+    const walking = dm.w.walking, ph = dm.w.phase;
+    dHands.forEach((h) => {
+      if (!dm.torn) {
+        const sw = walking ? Math.sin(ph + (h.sx > 0 ? 0 : Math.PI)) * 0.16 : 0;
+        dhA.set(h.sx * 0.4, 0.3 + Math.sin(time * 2 + h.sx) * 0.02 + (walking ? 0.05 * Math.sin(ph * 2) : 0), -sw).applyQuaternion(dq).add(dO);
+        if (!h.init) { h.p.copy(dhA); h.v.set(0, 0, 0); h.init = true; }
+        h.v.copy(dhA).sub(h.p).multiplyScalar(1 / Math.max(dt, 1e-4)).clampLength(0, 8);
+        h.p.lerp(dhA, Math.min(1, dt * 16));
+      } else {
+        h.v.y -= G * dt; h.p.addScaledVector(h.v, dt);
+        if (resolve(h.p, 0.07)) {
+          const vn = h.v.dot(gN); if (vn < 0) h.v.addScaledVector(gN, -1.5 * vn);
+          if (gN.y > 0.5) { h.v.x *= 0.96; h.v.z *= 0.96; }
+        }
+        if (h.v.length() > 14) h.v.setLength(14);
+      }
+      h.m.position.copy(h.p);
+    });
+  }
+  Object.assign(self, { dm, reset: dummyReset, step, hit: dummyHit, rip: ripDummy, nearest, grabAt, release: releaseH, updateSpeech, say,
+                        center: (out, lo, hi) => dmCenter(out, lo, hi) });
+  dummyReset();
+  return self;
+  }
+  for (let i = 0; i < 4; i++) dums.push(makeDummy(i));
+  const dummyReset = () => dums.forEach((d) => d.reset());
+  function tryGrab(h) {
+    let best = null, bd = 0.45;
+    dums.forEach((d) => { const r = d.nearest(h.w); if (r.dist < bd) { bd = r.dist; best = { d, i: r.i }; } });
+    if (best) best.d.grabAt(h, best.i);
+  }
+  function releaseHand(h) { if (h.grab >= 0 && h.gd) h.gd.release(h); else h.grab = -1; }
+  function dummyReach() {
+    const head = new V3(); getHead(head);
+    const f = new V3(-Math.sin(yaw), 0, -Math.cos(yaw));
+    let out = null, bd = 1e9;
+    dums.forEach((d) => {
+      const chest = d.center(new V3(), 0, NP);
+      const dx = chest.x - head.x, dz = chest.z - head.z, dist = Math.hypot(dx, dz);
+      if (dist < 2.5 && dist < bd && (dx * f.x + dz * f.z) / Math.max(dist, 1e-4) > 0.35) { bd = dist; out = { chest, f, d }; }
+    });
+    return out;
+  }
+  let jarKick = 0;
+  function punch() {
+    jarKick = 1; const r = dummyReach();
+    if (r) r.d.hit(r.chest, r.f.clone().multiplyScalar(9).setY(2.8), 8, null);
+  }
+  function ripKey() { jarKick = 1; const r = dummyReach(); if (r) r.d.rip(); }
+  const VOICE_LABEL = { tts: 'Voice: speech', blip: 'Voice: blips', off: 'Voice: off' };
+  $('voice').addEventListener('click', (e) => {
+    const order = ('speechSynthesis' in window) ? ['tts', 'blip', 'off'] : ['blip', 'off'];
+    speechG.mode = order[(order.indexOf(speechG.mode) + 1) % order.length];
+    e.currentTarget.textContent = VOICE_LABEL[speechG.mode]; e.currentTarget.setAttribute('aria-pressed', speechG.mode === 'off' ? 'false' : 'true');
+    try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (er) { /* ignore */ }
+    e.currentTarget.blur();
+  });
+  $('voice').textContent = VOICE_LABEL[speechG.mode];
+
+  dummyReset();
+
+  /* -------------------------------------------------------------------- map */
+  // Top-down map of the whole walled arena, shown as the corner panel on a screen.
+  const MAPR = 64, MS = 256;
+  const mapCv = $('map'), mapCtx = mapCv.getContext('2d');
+  const mapBase = document.createElement('canvas'); mapBase.width = mapBase.height = MS;
+  const mp = (x, z) => [(x + MAPR) / (2 * MAPR) * MS, (z + MAPR) / (2 * MAPR) * MS];
+  (function () {
+    const c = mapBase.getContext('2d'), k = MS / (2 * MAPR);
+    c.fillStyle = '#10303a'; c.fillRect(0, 0, MS, MS);
+    c.strokeStyle = 'rgba(255,255,255,0.07)'; c.lineWidth = 1;
+    for (let v = -60; v <= 60; v += 20) { const [x] = mp(v, 0), [, y] = mp(0, v); c.beginPath(); c.moveTo(x, 0); c.lineTo(x, MS); c.moveTo(0, y); c.lineTo(MS, y); c.stroke(); }
+    c.fillStyle = 'rgba(95,170,120,0.55)';
+    spheres.forEach((s) => { const r = Math.sqrt(Math.max(0, s.R * s.R - s.c.y * s.c.y)), [x, y] = mp(s.c.x, s.c.z); c.beginPath(); c.arc(x, y, r * k, 0, 6.3); c.fill(); });
+    c.fillStyle = 'rgba(63,138,91,0.8)';
+    TREES.forEach(([tx, tz]) => { const [x, y] = mp(tx, tz); c.beginPath(); c.arc(x, y, 1.5 * k, 0, 6.3); c.fill(); });
+    boxes.forEach((b) => {
+      c.fillStyle = b.mat === 'stone' ? '#8aa0ab' : '#c99a5b';
+      const [x0, y0] = mp(b.min.x, b.min.z), [x1, y1] = mp(b.max.x, b.max.z);
+      c.fillRect(x0, y0, Math.max(3, x1 - x0), Math.max(3, y1 - y0));
+    });
+    let [x, y] = mp(BOOM.x, BOOM.z); c.fillStyle = '#ffc928'; c.fillRect(x - 1.4 * k, y - 0.5 * k, 2.8 * k, k);
+    [x, y] = mp(RESPAWN_BTN.x, RESPAWN_BTN.z); c.fillStyle = '#ff7a2e'; c.beginPath(); c.arc(x, y, 5, 0, 6.3); c.fill();
+    [x, y] = mp(-2.6, 5.6); const [x2] = mp(2.6, 5.6); c.strokeStyle = '#9fe9ff'; c.lineWidth = 3; c.beginPath(); c.moveTo(x, y); c.lineTo(x2, y); c.stroke();
+    c.font = '700 11px sans-serif'; c.textAlign = 'center'; c.fillStyle = '#e8f3f1';
+    [x, y] = mp(BOOM.x, BOOM.z); c.fillText('BOOM BOX', x, y - 12);
+    [x, y] = mp(0, 5.6); c.fillText('MIRROR', x, y + 15);
+    [x, y] = mp(RESPAWN_BTN.x, RESPAWN_BTN.z); c.fillText('RESPAWN', x, y + 17);
+    [x, y] = mp(0, 0); c.fillStyle = '#ffd34a'; c.fillText('START', x + 24, y + 4);
+    c.fillStyle = 'rgba(255,255,255,0.8)'; c.fillText('N', MS / 2, 13);
+    c.strokeStyle = 'rgba(255,255,255,0.35)'; c.lineWidth = 2; c.strokeRect(1, 1, MS - 2, MS - 2);
+  })();
+  let mapT = 0;
+  function updateMap(dt, xr) {
+    mapT -= dt;
+    if (mapT <= 0) {
+      mapT = 0.1; const c = mapCtx;
+      c.drawImage(mapBase, 0, 0);
+      const dot = (p, col) => { const [px, py] = mp(p.x, p.z); c.fillStyle = col; c.strokeStyle = '#111'; c.lineWidth = 2; c.beginPath(); c.arc(px, py, 6, 0, 6.3); c.fill(); c.stroke(); };
+      const cc = new V3();
+      dums.forEach((d) => { if (d.dm.torn) { dot(d.center(cc, 0, 8), '#ff5a45'); dot(d.center(cc, 8, 16), '#ff5a45'); } else dot(d.center(cc, 0, NP), d.dm.dead ? '#8a8f98' : '#ff5a45'); });
+      getHead(headW);
+      const [px, py] = mp(headW.x, headW.z), fx = -Math.sin(jarYaw), fz = -Math.cos(jarYaw);
+      c.fillStyle = '#ffd32a'; c.strokeStyle = '#111'; c.lineWidth = 2;
+      c.beginPath(); c.moveTo(px + fx * 11, py + fz * 11); c.lineTo(px - fx * 6 - fz * 6, py - fz * 6 + fx * 6); c.lineTo(px - fx * 6 + fz * 6, py - fz * 6 - fx * 6); c.closePath(); c.fill(); c.stroke();
+    }
+  }
+
+  /* --------------------------------------------------------------- locomotion */
+  const vel = new V3(); let grounded = false;
+  const hist = [];
+  const headW = new V3(), tmp = new V3(), tmp2 = new V3();
+  let yaw = 0, pitch = 0, third = true;
+  const keys = {};
+
+  function getHead(out) {
+    if (renderer.xr.isPresenting) out.copy(rig.position).add(camera.position);
+    else out.set(rig.position.x, rig.position.y + HEAD_TO_BASE, rig.position.z);
+    return out;
+  }
+  function respawn() {
+    rig.position.set(0, 0, 0); vel.set(0, 0, 0); hist.length = 0; balls.forEach(resetBall); dummyReset();
+    sfx('wood', 0.6, null); pickOne(dums).say('respawn', true);
+  }
+  $('respawn').addEventListener('click', (e) => { respawn(); e.currentTarget.blur(); });
+
+  function stepXR(dt) {
+    const move = new V3(); let n = 0;
+    reach = Math.max(0.8, reach - 0.02 * dt);
+    for (const h of hands) if (handLive(h)) reach = Math.max(reach, Math.min(1.5, camera.position.y - h.grip.position.y));
+    clearance += (Math.min(0.75, Math.max(0.4, reach * 0.72 + bias)) - clearance) * Math.min(1, dt * 3);
+    for (const h of hands) {
+      if (!handLive(h)) { h.had = false; h.touching = false; continue; }
+      const local = h.grip.position;
+      if (!h.had) { h.prevLocal.copy(local); h.had = true; h.wPrev.copy(rig.position).add(local); }
+      tmp.copy(rig.position).add(local);
+      const hit = resolve(tmp, HAND_R);
+      if (hit && !h.touching) {
+        const sp = h.vel.length();
+        buzz(h, Math.min(1, 0.15 + sp / 8), 25); sfx(gMat, sp / 5, tmp); splash(tmp, gN, sp / 6);
+      }
+      h.touching = hit;
+      if (hit) { move.x += h.prevLocal.x - local.x; move.y += h.prevLocal.y - local.y; move.z += h.prevLocal.z - local.z; n++; }
+      h.prevLocal.copy(local);
+    }
+    if (n > 0) {
+      move.multiplyScalar(1 / n);
+      rig.position.add(move);
+      hist.push(move.clone().multiplyScalar(1 / Math.max(dt, 1e-4)));
+      if (hist.length > 6) hist.shift();
+      vel.set(0, 0, 0); hist.forEach((v) => vel.add(v)); vel.multiplyScalar(1 / hist.length);
+    } else {
+      hist.length = 0;
+      vel.y -= G * dt;
+      const drag = Math.exp(-0.15 * dt); vel.x *= drag; vel.z *= drag;
+      rig.position.addScaledVector(vel, dt);
+    }
+    if (vel.length() > MAXV) vel.setLength(MAXV);
+    for (const h of hands) {
+      const gp = h.src && h.src.gamepad; if (!gp) continue;
+      { const sy = gp.axes && gp.axes.length > 3 ? gp.axes[3] : 0; if (Math.abs(sy) > 0.6) bias = Math.max(-0.3, Math.min(0.3, bias - Math.sign(sy) * 0.25 * dt)); }
+      [4, 5].forEach((bi, k) => { const p = !!(gp.buttons[bi] && gp.buttons[bi].pressed); if (p && !h.btnPrev[k]) respawn(); h.btnPrev[k] = p; });
+      const sq = !!(gp.buttons[1] && gp.buttons[1].pressed);
+      if (sq && !h.sqPrev) tryGrab(h); else if (!sq && h.sqPrev) releaseHand(h);
+      h.sqPrev = sq;
+    }
+  }
+
+  function stepDesktop(dt) {
+    let ix = 0, iz = 0, jump = false;
+    if (state.mode === 'desktop') {
+      ix = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
+      iz = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
+      jump = !!keys.Space;
+    } else { yaw = Math.sin(performance.now() / 4000) * 0.45; pitch = -0.1; }
+    const fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
+    let dx = fx * iz + rx * ix, dz = fz * iz + rz * ix; const l = Math.hypot(dx, dz);
+    if (l > 0) { dx /= l; dz /= l; }
+    const sp = 4.5, acc = (grounded ? 40 : 8) * dt;
+    vel.x += Math.max(-acc, Math.min(acc, dx * sp - vel.x));
+    vel.z += Math.max(-acc, Math.min(acc, dz * sp - vel.z));
+    vel.y -= G * dt;
+    if (jump && grounded) { vel.y = 5.4; grounded = false; }
+    rig.position.addScaledVector(vel, dt);
+    rig.rotation.y = yaw;
+    if (third) {
+      const a = Math.max(-0.15, Math.min(1.2, -pitch + 0.25));
+      camera.position.set(0, HEAD_TO_BASE + 3.2 * Math.sin(a), 3.2 * Math.cos(a)); camera.rotation.set(-a, 0, 0);
+    } else { camera.position.set(0, HEAD_TO_BASE, 0); camera.rotation.set(pitch, 0, 0); }
+  }
+
+  let landCool = 0;
+  function bodyCollide(dt) {
+    grounded = false; if (landCool > 0) landCool -= dt;
+    getHead(headW);
+    tmp.copy(headW); tmp.y -= (renderer.xr.isPresenting ? clearance : HEAD_TO_BASE) - 0.35; tmp2.copy(tmp);
+    if (resolve(tmp, 0.35)) {
+      const mat = gMat;
+      rig.position.add(tmp.sub(tmp2));
+      const vn = vel.dot(gN);
+      if (vn < -2.2 && landCool <= 0) { landCool = 0.25; sfx(mat, -vn / 7, jarPos); splash(jarPos, gN, -vn / 8); }
+      if (vn < 0) vel.addScaledVector(gN, -vn);
+      if (gN.y > 0.6) { grounded = true; const f = Math.exp(-(renderer.xr.isPresenting ? 5 : 0) * dt); vel.x *= f; vel.z *= f; }
+    }
+    getHead(headW); tmp2.copy(headW);
+    if (resolve(tmp2, 0.18)) {
+      rig.position.add(tmp2.sub(headW));
+      const vn = vel.dot(gN); if (vn < 0) vel.addScaledVector(gN, -vn);
+    }
+    if (Math.abs(rig.position.x) > 58) { rig.position.x = Math.sign(rig.position.x) * 58; vel.x = 0; }
+    if (Math.abs(rig.position.z) > 58) { rig.position.z = Math.sign(rig.position.z) * 58; vel.z = 0; }
+    if (rig.position.y < -30) respawn();
+  }
+
+  /* ----------------------------------------------------------- per-frame bits */
+  const jarPrev = new V3(), jarVel = new V3(), jarAcc = new V3(), jarPos = new V3();
+  let jarYaw = 0, tx = 0, tz = 0, tvx = 0, tvz = 0, jarInit = false, blink = 3;
+  const fwd = new V3();
+  function updateJar(dt, time) {
+    getHead(headW);
+    const cl = renderer.xr.isPresenting ? clearance : HEAD_TO_BASE;
+    jarPos.set(headW.x, headW.y - cl, headW.z);
+    jar.group.scale.setScalar(cl / HEAD_TO_BASE);
+    jar.group.position.copy(jarPos);
+    let target;
+    if (renderer.xr.isPresenting) { fwd.set(0, 0, -1).applyQuaternion(camera.quaternion); target = Math.atan2(-fwd.x, -fwd.z); }
+    else target = yaw;
+    let d = target - jarYaw; d = Math.atan2(Math.sin(d), Math.cos(d));
+    jarYaw += d * Math.min(1, dt * 6); jar.group.rotation.y = jarYaw;
+    if (!jarInit) { jarPrev.copy(jarPos); jarInit = true; }
+    const v = tmp.copy(jarPos).sub(jarPrev).multiplyScalar(1 / Math.max(dt, 1e-4)); jarPrev.copy(jarPos);
+    const nv = jarVel.clone().lerp(v, 0.35);
+    jarAcc.lerp(tmp2.copy(nv).sub(jarVel).multiplyScalar(1 / Math.max(dt, 1e-4)), 0.25); jarVel.copy(nv);
+    const c = Math.cos(jarYaw), s = Math.sin(jarYaw);
+    const ax = jarAcc.x * c - jarAcc.z * s, az = jarAcc.x * s + jarAcc.z * c;
+    const clamp = (x, m) => Math.max(-m, Math.min(m, x));
+    if (jarKick > 0) { tvx += 14 * jarKick; jarKick = 0; }
+    const gx = clamp(-ax * 0.025, 0.55) + Math.sin(time * 1.7) * 0.012, gz = clamp(az * 0.025, 0.55) + Math.cos(time * 1.3) * 0.012;
+    tvz += ((gx - tz) * 90 - tvz * 3.2) * dt; tz += tvz * dt;
+    tvx += ((gz - tx) * 90 - tvx * 3.2) * dt; tx += tvx * dt;
+    jar.pivot.rotation.set(clamp(tx, 0.6), 0, clamp(tz, 0.6));
+    jar.bubbles.forEach((b) => {
+      const u = b.userData; u.y += u.s * dt; if (u.y > jar.lh) { u.y = 0; u.a = Math.random() * 6.28; u.r = Math.random() * jar.R * 0.8; }
+      b.position.set(Math.cos(u.a + time * u.w * 0.3) * u.r, u.y + 0.01, Math.sin(u.a + time * u.w * 0.3) * u.r);
+    });
+    blink -= dt; if (blink < -0.12) blink = 2.5 + Math.random() * 3;
+    eyes.scale.y = blink < 0 ? 0.1 : 1;
+    hands.forEach((h) => {
+      h.ball.visible = handLive(h);
+      h.ball.material.emissive.setHex(h.grab >= 0 ? 0xc08a00 : h.touching ? 0x9a6a00 : 0x4a3300);
+    });
+  }
+
+  function updateBalls(dt, cols) {
+    balls.forEach((b) => {
+      if (b.cool > 0) b.cool -= dt;
+      b.v.y -= G * dt; b.p.addScaledVector(b.v, dt);
+      if (resolve(b.p, b.r)) {
+        const vn = b.v.dot(gN);
+        if (vn < 0) {
+          if (vn < -1 && b.cool <= 0) { sfx(gMat, Math.min(1, -vn / 6) * 0.7, b.p); b.cool = 0.1; }
+          b.v.addScaledVector(gN, -(vn > -0.6 ? 1 : 1.55) * vn);
+        }
+        if (gN.y > 0.5) { const f = Math.max(0, 1 - 1.6 * dt); b.v.x *= f; b.v.z *= f; }
+      }
+      cols.forEach((c) => {
+        const dx = b.p.x - c.p.x, dy = b.p.y - c.p.y, dz = b.p.z - c.p.z, d = Math.hypot(dx, dy, dz), lim = b.r + c.r;
+        if (d < lim && d > 1e-5) {
+          const nx = dx / d, ny = dy / d, nz = dz / d;
+          b.p.set(c.p.x + nx * lim, c.p.y + ny * lim, c.p.z + nz * lim);
+          const vn = (b.v.x - c.v.x) * nx + (b.v.y - c.v.y) * ny + (b.v.z - c.v.z) * nz;
+          if (vn < 0) {
+            b.v.x -= 1.5 * vn * nx; b.v.y -= 1.5 * vn * ny; b.v.z -= 1.5 * vn * nz;
+            sfx('wood', -vn / 9, b.p);
+            if (c.h) { buzz(c.h, 0.35, 30); splash(tmp.set(c.p.x + nx * c.r, c.p.y + ny * c.r, c.p.z + nz * c.r), tmp2.set(nx, ny, nz), -vn / 8); }
+          }
+        }
+      });
+      if (b.v.length() > 18) b.v.setLength(18);
+      if (b.p.y < -5 || Math.abs(b.p.x) > 70 || Math.abs(b.p.z) > 70) resetBall(b);
+      b.m.position.copy(b.p);
+    });
+  }
+
+  const lp = new V3(), ld = new V3(), lu = new V3(0, 1, 0);
+  let rsLast = -9, rsPress = 0;
+  function updateBoom(dt, time) {
+    if (renderer.xr.isPresenting) {
+      hands.forEach((h) => {
+        if (!handLive(h)) return;
+        const l = tmp.copy(h.w).sub(boom.position);
+        if (Math.hypot(l.x - MUTE_POS.x, l.y - MUTE_POS.y, l.z - MUTE_POS.z) < 0.1 && time - boomUI.lastBtn > 0.6) {
+          boomUI.lastBtn = time; toggleMute(); buzz(h, 0.7, 60);
+        }
+        if (Math.abs(l.y - SL.y) < 0.07 && l.z > 0.13 && l.z < 0.42 && Math.abs(l.x) < SL.half + 0.05) {
+          const v = (l.x + SL.half) / (SL.half * 2);
+          if (Math.abs(v - audio.vol) > 0.004) { setVolume(v); buzz(h, 0.12, 15); }
+        }
+        if (h.w.distanceTo(RESPAWN_BTN) < 0.11 && time - rsLast > 1.2) { rsLast = time; rsPress = 0.25; buzz(h, 0.8, 80); respawn(); }
+      });
+    }
+    if (rsPress > 0) rsPress -= dt;
+    respawnBtn.scale.y = rsPress > 0 ? 0.45 : 1; respawnBtn.position.y = rsPress > 0 ? 0.565 : 0.575;
+    let bass = 0;
+    if (audio.analyser && audio.playing) {
+      audio.analyser.getByteFrequencyData(audio.freq);
+      bass = (audio.freq[1] + audio.freq[2] + audio.freq[3] + audio.freq[4]) / (4 * 255);
+    }
+    audio.bass += (bass - audio.bass) * Math.min(1, dt * 18);
+    cones.forEach((c) => { c.scale.set(1 + audio.bass * 0.1, 1 + audio.bass * 0.1, 1 + audio.bass * 0.6); c.position.z = audio.bass * 0.03; });
+    if (audio.playing && !audio.muted) reels.forEach((r, i) => { r.rotation.z -= dt * (i ? 1.6 : 1.2); });
+    if (boomUI.dirty) refreshBoomUI();
+    if (audio.ctx) {
+      getHead(lp);
+      if (renderer.xr.isPresenting) ld.set(0, 0, -1).applyQuaternion(camera.quaternion); else ld.set(0, 0, -1).applyQuaternion(rig.quaternion);
+      const L = audio.ctx.listener;
+      if (L.positionX) {
+        L.positionX.value = lp.x; L.positionY.value = lp.y; L.positionZ.value = lp.z;
+        L.forwardX.value = ld.x; L.forwardY.value = ld.y; L.forwardZ.value = ld.z;
+        L.upX.value = lu.x; L.upY.value = lu.y; L.upZ.value = lu.z;
+      } else { L.setPosition(lp.x, lp.y, lp.z); L.setOrientation(ld.x, ld.y, ld.z, 0, 1, 0); }
+    }
+  }
+
+  const clock = new THREE.Clock(); let time = 0;
+  const bodyC = { id: 'body', p: new V3(), v: vel, r: 0.35 };
+  function frame() {
+    const dt = Math.min(clock.getDelta(), 1 / 30); time += dt;
+    const xr = renderer.xr.isPresenting;
+    if (xr) stepXR(dt); else stepDesktop(dt);
+    bodyCollide(dt);
+    rig.updateMatrixWorld(true);
+    hands.forEach((h) => {
+      h.w.copy(rig.position).add(h.grip.position);
+      if (h.had && handLive(h)) { h.vel.copy(h.w).sub(h.wPrev).multiplyScalar(1 / Math.max(dt, 1e-4)); }
+      else h.vel.set(0, 0, 0);
+      h.wPrev.copy(h.w);
+    });
+    updateJar(dt, time);
+    const cols = [];
+    if (xr) hands.forEach((h) => { if (handLive(h) && h.grab < 0) cols.push({ id: 'h' + h.i, p: h.w, v: h.vel, r: 0.09, h }); });
+    getHead(headW); bodyC.p.set(headW.x, headW.y - ((xr ? clearance : HEAD_TO_BASE) - 0.35), headW.z); cols.push(bodyC);
+    updateBalls(dt, cols);
+    { const dc = cols.concat(ballCols); dums.forEach((d) => d.step(dt, time, dc)); }
+    dums.forEach((d) => d.updateSpeech(dt));
+    updateDrops(dt);
+    updateBoom(dt, time);
+    updateMap(dt, xr);
+    renderer.render(scene, camera);
+  }
+  renderer.setAnimationLoop(frame);
+
+  /* --------------------------------------------------------------- start / UI */
+  function showMode(m) {
+    state.mode = m;
+    $('start').hidden = m !== 'idle';
+    $('hud').hidden = m !== 'desktop';
+    $('hint').hidden = m !== 'desktop';
+    $('map').hidden = m !== 'desktop';
+    if (m === 'desktop') { yaw = 0; pitch = -0.1; }
+  }
+  $('btnDesk').addEventListener('click', () => { unlockAudio(); showMode('desktop'); });
+  $('btnVR').addEventListener('click', async () => {
+    unlockAudio();
+    try {
+      const session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor'] });
+      session.addEventListener('end', () => { showMode('idle'); });
+      session.addEventListener('selectstart', () => { if (audio.ctx && audio.ctx.state === 'suspended') audio.ctx.resume(); });
+      await renderer.xr.setSession(session);
+      rig.rotation.set(0, 0, 0); camera.rotation.set(0, 0, 0);
+      showMode('xr');
+    } catch (e) { setStatus('Could not start VR: ' + (e && e.message ? e.message : 'session refused') + '.'); }
+  });
+  if (navigator.xr && navigator.xr.isSessionSupported) {
+    navigator.xr.isSessionSupported('immersive-vr').then((ok) => {
+      if (ok) $('btnVR').disabled = false;
+      else if (!audio.raw) setStatus('Loading song… VR is not available here, so use Play on screen.');
+      else setStatus('VR is not available here. Use Play on screen, or open this page in a headset browser.');
+    }).catch(() => {});
+  } else {
+    $('start').querySelector('.help').insertAdjacentHTML('afterbegin', '<li><b>Headset:</b> VR needs a WebXR browser. If the Enter VR button stays dim, open this page directly in your headset browser.</li>');
+  }
+
+  /* desktop input */
+  addEventListener('keydown', (e) => {
+    if (state.mode !== 'desktop') return;
+    if (e.target && e.target.id === 'vol' && /^Arrow/.test(e.code)) return;
+    keys[e.code] = true;
+    if (e.code === 'Space') e.preventDefault();
+    if (e.code === 'KeyV') third = !third;
+    if (e.code === 'KeyM') toggleMute();
+    if (e.code === 'KeyR') respawn();
+    if (e.code === 'KeyT') $('voice').click();
+    if (e.code === 'KeyF' && !e.repeat) punch();
+    if (e.code === 'KeyG' && !e.repeat) ripKey();
+    if (e.code === 'Equal' || e.code === 'NumpadAdd') setVolume(audio.vol + 0.05);
+    if (e.code === 'Minus' || e.code === 'NumpadSubtract') setVolume(audio.vol - 0.05);
+  });
+  addEventListener('keyup', (e) => { keys[e.code] = false; });
+  let drag = null;
+  const cvs = $('gl');
+  cvs.addEventListener('pointerdown', (e) => { if (state.mode === 'desktop') { drag = { x: e.clientX, y: e.clientY }; cvs.setPointerCapture(e.pointerId); } });
+  cvs.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    yaw -= (e.clientX - drag.x) * 0.005; pitch = Math.max(-1.2, Math.min(0.9, pitch - (e.clientY - drag.y) * 0.005));
+    drag.x = e.clientX; drag.y = e.clientY;
+  });
+  ['pointerup', 'pointercancel'].forEach((ev) => cvs.addEventListener(ev, () => { drag = null; }));
+  addEventListener('resize', () => {
+    camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+    if (!renderer.xr.isPresenting) renderer.setSize(innerWidth, innerHeight, false);
+  });
+  syncAudioUI();
+})();
+</script>
+
+</body></html>
